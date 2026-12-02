@@ -181,11 +181,14 @@ const productPhotos = {
 
 
 
-// PREÇOS DOS PRODUTOS — VALORES EM CENTAVOS
+// PREÇOS DOS PRODUTOS — SHOPIFY
+
+let shopifyCatalog = {};
+let catalogReady = false;
 
 const prices = {
-  groupOfSix: 100,
-  tasting: 100
+  groupOfSix: 0,
+  tasting: 0
 };
 
 const currency = new Intl.NumberFormat('pt-BR', {
@@ -193,7 +196,10 @@ const currency = new Intl.NumberFormat('pt-BR', {
   currency: 'BRL'
 });
 
-const formatPrice = cents => currency.format(cents / 100);
+const formatPrice = cents =>
+  catalogReady
+    ? currency.format(cents / 100)
+    : '—';
 
 function priceForBottles(bottles) {
   return bottles === null
@@ -711,7 +717,9 @@ updatePackCarousel(key);
     
 
 $('#pack-price').textContent =
-  formatPrice(priceForBottles(product.count)) + ' · provisório';
+  catalogReady
+    ? formatPrice(priceForBottles(product.count))
+    : 'Consultando preço...';
 
 $('#add-feature-pack').textContent = ({
   tasting: 'Quero experimentar →',
@@ -778,13 +786,108 @@ $('#add-feature-pack').textContent = ({
 // Exibe o Kit Degustação ao carregar a vitrine
 selectProduct('tasting');
 
+
 const cart = [];
 
-const cartTotalCents = () => cart.reduce(
-  (sum, item) =>
-    sum + priceForBottles(item.bottles) * item.qty,
-  0
-);
+let cartSubtotal = 0;
+let cartBusy = false;
+let cartReady = false;
+
+// Checkout habilitado em todos os ambientes
+
+const checkoutTestEnabled = true;
+
+const cartTotalCents = () => cartSubtotal;
+
+function applyShopifyCart(remoteCart) {
+
+  cart.length = 0;
+  cartSubtotal = 0;
+
+  if (!remoteCart) {
+    renderCart();
+    return;
+  }
+
+  const subtotal = remoteCart.cost.subtotalAmount;
+
+  if (subtotal.currencyCode !== 'BRL') {
+    throw new Error('Moeda do carrinho inválida.');
+  }
+
+  cartSubtotal = Math.round(
+    Number(subtotal.amount) * 100
+  );
+
+  const groups = new Map();
+
+  remoteCart.lines.nodes.forEach(line => {
+
+    const attributes = Object.fromEntries(
+      line.attributes.map(attribute => [
+        attribute.key,
+        attribute.value
+      ])
+    );
+
+    const groupId =
+      attributes._beup_group || line.id;
+
+    const tasting =
+      line.merchandise.sku === BEUP_SKUS.Degustacao;
+
+    if (!groups.has(groupId)) {
+
+      groups.set(groupId, {
+        groupId,
+        name: attributes._beup_name ||
+          line.merchandise.title,
+        bottles: tasting ? null : 0,
+        qty: 1,
+        price: 0,
+        lineIds: [],
+        composition: []
+      });
+
+    }
+
+    const item = groups.get(groupId);
+
+    item.lineIds.push(line.id);
+
+    item.price += Math.round(
+      Number(line.cost.totalAmount.amount) * 100
+    );
+
+    if (tasting) {
+      item.qty = line.quantity;
+    } else {
+      const bottles = line.quantity * 6;
+
+      item.bottles += bottles;
+
+      item.composition.push(
+        line.merchandise.title + ' × ' + bottles
+      );
+    }
+
+  });
+
+  groups.forEach(item => {
+
+    if (item.composition.length) {
+      item.name += ' (' +
+        item.composition.join(', ') + ')';
+    }
+
+    cart.push(item);
+
+  });
+
+  renderCart();
+
+}
+
 
 // Benefícios ilustrativos.
 
@@ -1021,9 +1124,7 @@ $('#cart-count-mobile').textContent = String(totalBoxes);
 
 price.className = 'cart-item-price';
 
-price.textContent = formatPrice(
-  priceForBottles(item.bottles) * item.qty
-);
+price.textContent = formatPrice(item.price);
 
 info.append(name, small, price);
         const remove = document.createElement('button');
@@ -1038,14 +1139,36 @@ remove.innerHTML = `
   </svg>
 `;
 
-remove.addEventListener('click', () => {
-  cart.splice(index, 1);
-  renderCart();
+remove.addEventListener('click', async () => {
+
+  await runCartOperation(async () => {
+
+    const result = await removeShopifyLines(
+      item.lineIds
+    );
+
+    applyShopifyCart(result.cart);
+
+    toast(
+      result.adjusted
+        ? 'Confira os produtos restantes no carrinho.'
+        : 'Produto removido do carrinho.'
+    );
+
+    return true;
+
+  });
+
 });
         row.append(info, remove); $('#cart-list').append(row);
       });
     }
-    $('#checkout').disabled = totalBoxes === 0;
+    $('#checkout').disabled =
+  !checkoutTestEnabled ||
+  !catalogReady ||
+  !cartReady ||
+  cartBusy ||
+  totalBoxes === 0;
 
 $('#cart-total-price').textContent =
   formatPrice(cartTotalCents());
@@ -1053,35 +1176,197 @@ $('#cart-total-price').textContent =
 updateKitPriceWidget();
   }
   
-function addToCart(name, bottles, openCart = true) {
 
-  const item = cart.find(row => row.name === name);
+function refreshCartControls() {
 
-  if (item) {
-    item.qty++;
-  } else {
-    cart.push({name, bottles, qty: 1});
-  }
+  const enabled =
+    catalogReady && cartReady && !cartBusy;
 
+  syncKit();
   renderCart();
 
-  if (openCart && drawer.hidden) {
-    openOverlay(drawer);
+  if (pendingPack && !packFlavorModal.hidden) {
+    syncPackFlavorChooser();
+  }
+
+  setCatalogControls(enabled);
+
+  if (!enabled) {
+
+    $$(
+      '#kit-options button, ' +
+      '#kit-widget-add, ' +
+      '#pack-flavor-options button, ' +
+      '#confirm-pack-flavors, ' +
+      '#cart-list button, ' +
+      '#checkout'
+    ).forEach(button => {
+      button.disabled = true;
+    });
+
   }
 
 }
 
+async function runCartOperation(operation) {
+
+  if (!catalogReady || !cartReady || cartBusy) {
+    return false;
+  }
+
+  cartBusy = true;
+  refreshCartControls();
+
+  try {
+
+    return await operation();
+
+  } catch (error) {
+
+    // Evita repetir uma compra cuja resposta
+    // da Shopify possa ter sido interrompida.
+
+    cartReady = false;
+
+    toast(
+      'Não foi possível confirmar a atualização. ' +
+      'Atualize a página e confira o carrinho.'
+    );
+
+    console.error('Falha na sincronização do carrinho.');
+
+    return false;
+
+  } finally {
+
+    cartBusy = false;
+    refreshCartControls();
+
+  }
+
+}
+
+async function addToCart(
+  name,
+  selection,
+  openCart = true
+) {
+
+  const result = await runCartOperation(async () => {
+
+    const groupId = crypto.randomUUID();
+
+    const lines = Object.entries(selection)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([flavor, quantity]) => {
+
+        const product = shopifyCatalog[flavor];
+
+        if (!product?.available) {
+          throw new Error('Produto indisponível.');
+        }
+
+        return {
+          merchandiseId: product.id,
+          quantity,
+
+          attributes: [
+            {
+              key: '_beup_group',
+              value: groupId
+            },
+            {
+              key: '_beup_name',
+              value: name
+            }
+          ]
+        };
+
+      });
+
+    if (!lines.length) return false;
+
+    const response = await addShopifyLines(lines);
+
+    applyShopifyCart(response.cart);
+
+    const accepted = {};
+
+    response.cart.lines.nodes.forEach(line => {
+
+      const belongsToGroup = line.attributes.some(
+        attribute =>
+          attribute.key === '_beup_group' &&
+          attribute.value === groupId
+      );
+
+      if (!belongsToGroup) return;
+
+      const flavor = Object.keys(BEUP_SKUS).find(
+        key => BEUP_SKUS[key] === line.merchandise.sku
+      );
+
+      if (flavor) {
+        accepted[flavor] =
+          (accepted[flavor] || 0) + line.quantity;
+      }
+
+    });
+
+    const complete = Object.entries(selection)
+      .every(([flavor, quantity]) =>
+        (accepted[flavor] || 0) === quantity
+      );
+
+    if (!complete || response.adjusted) {
+      toast('Confira as quantidades aceitas no carrinho.');
+    } else {
+      toast('Produtos adicionados ao carrinho!');
+    }
+
+    if (!Object.keys(accepted).length) {
+      return false;
+    }
+
+    return { accepted, complete };
+
+  });
+
+  if (result && openCart) {
+
+    if (!packFlavorModal.hidden) {
+      closeOverlays();
+    }
+
+    if (drawer.hidden) {
+      openOverlay(drawer);
+    }
+
+  }
+
+  return result;
+
+}
+
+
   $('#add-feature-pack').addEventListener('click', () => {
     const product = products[currentProduct];
     if (currentProduct === 'tasting') {
-      addToCart(product.name, product.count);
+      addToCart(product.name, {
+  Degustacao: 1
+});
     } else {
       openPackFlavorChooser(currentProduct);
     }
   });
 
   // "Monte seu kit": cada sabor pode ter qualquer quantidade de grupos fechados de 6.
-  const flavors = ['Sabor 01','Sabor 02','Sabor 03','Sabor 04'];
+  const flavors = [
+  'Laranja',
+  'Uva',
+  'Morango',
+  'Abacaxi'
+];
 
 // Adicionar sabores diretamente pelo carrinho
 
@@ -1106,8 +1391,14 @@ flavors.forEach(flavor => {
   );
 
   button.addEventListener('click', () => {
-    addToCart('Pack extra de 6 · ' + flavor, 6, false);
-  });
+
+  addToCart(
+    'Pack extra de 6',
+    { [flavor]: 1 },
+    false
+  );
+
+});
 
   row.append(label, button);
   cartExtraFlavors.append(row);
@@ -1207,23 +1498,32 @@ $('#pack-modal-price').textContent =
 
 }
 
-  $('#confirm-pack-flavors').addEventListener('click', () => {
-    if (!pendingPack || selectedPackGroups()*6 !== pendingPack.count) return;
-    const composition = flavors.filter(f => pendingCounts.get(f) > 0)
-      .map(f => f + ' × ' + (pendingCounts.get(f)*6)).join(', ');
-    const name = pendingPack.name + ' (' + composition + ')';
-    const count = pendingPack.count;
-    closeOverlays();
-    addToCart(name, count);
-  });
+  $('#confirm-pack-flavors').addEventListener('click', async () => {
+
+  if (
+    !pendingPack ||
+    selectedPackGroups() * 6 !== pendingPack.count
+  ) return;
+
+  const selection = Object.fromEntries(
+    pendingCounts
+  );
+
+  await addToCart(
+    pendingPack.name,
+    selection,
+    true
+  );
+
+});
   $('#close-pack-flavors').addEventListener('click', closeOverlays);
   const packQty = new Map(flavors.map(flavor => [flavor, 0]));
 
 const flavorMeta = {
   'Laranja': { short: 'LA', accent: '#f2a548' },
   'Uva': { short: 'UV', accent: '#8a6bb8' },
-  'Pink Lemonade': { short: 'PL', accent: '#ea78b7' },
-  'Maçã': { short: 'MA', accent: '#8cbf74' }
+  'Morango': { short: 'MO', accent: '#ea78b7' },
+  'Abacaxi': { short: 'AB', accent: '#e8c547' }
 };
 
 const totalPacks = () => [...packQty.values()].reduce((sum, qty) => sum + qty, 0);
@@ -1258,27 +1558,36 @@ $('#kit-widget-add').disabled = totalPacks() === 0;
 
 }
 
-function addCurrentKitToCart(openCart = true) {
-  const count = totalPacks() * 6;
-  if (!count) return;
+async function addCurrentKitToCart(openCart = true) {
 
-  const combination = flavors
-    .filter(flavor => packQty.get(flavor) > 0)
-    .map(flavor => flavor + ' × ' + (packQty.get(flavor) * 6))
-    .join(', ');
+  if (!totalPacks()) return;
 
-  addToCart(
-    'Monte seu kit · ' + count + ' garrafas (' + combination + ')',
-    count,
+  const selection = Object.fromEntries(packQty);
+
+  const result = await addToCart(
+    'Monte seu kit',
+    selection,
     openCart
   );
 
-  flavors.forEach(flavor => packQty.set(flavor, 0));
+  if (!result) return;
+
+  flavors.forEach(flavor => {
+
+    const accepted = result.accepted[flavor] || 0;
+
+    packQty.set(
+      flavor,
+      Math.max(
+        0,
+        packQty.get(flavor) - accepted
+      )
+    );
+
+  });
+
   syncKit();
 
-  if (!openCart) {
-    toast(count + ' garrafas adicionadas ao carrinho!');
-  }
 }
 
 function buildKitOptions() {
@@ -1503,7 +1812,60 @@ $('#open-cart-mobile').addEventListener('click', () => openOverlay(drawer));
   $('#done-video').addEventListener('click', closeOverlays);
   scrim.addEventListener('click', closeOverlays);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOverlays(); });
-  $('#checkout').addEventListener('click', () => toast('Checkout ainda não incluído neste protótipo.'));
+  
+// Finalizar compra pela Shopify
+
+$('#checkout').addEventListener('click', async () => {
+
+  if (
+    !checkoutTestEnabled ||
+    !cartReady ||
+    !cart.length ||
+    cartBusy
+  ) return;
+
+  if (totalPacks() > 0) {
+
+    toast(
+      'Adicione seu kit em montagem ao carrinho antes de continuar.'
+    );
+
+    return;
+
+  }
+
+  const checkoutButton = $('#checkout');
+
+  checkoutButton.textContent =
+    'Preparando pagamento...';
+
+  try {
+
+    const checkoutUrl = await runCartOperation(
+      async () => {
+        return await getShopifyCheckoutUrl();
+      }
+    );
+
+    if (checkoutUrl) {
+
+      checkoutButton.disabled = true;
+
+      window.location.assign(checkoutUrl);
+
+      return;
+
+    }
+
+  } finally {
+
+    checkoutButton.textContent =
+      'Ir para o pagamento →';
+
+  }
+
+});
+
   
 $$('.video-card').forEach(b => b.addEventListener('click', () => {
   $('#video-title').textContent = b.dataset.video;
@@ -1581,6 +1943,102 @@ socialTabs.forEach((tab, index) => {
     });
   });
 
+  
+  // INICIALIZAÇÃO DO CATÁLOGO SHOPIFY
+
+  function setCatalogControls(enabled) {
+
+    $$(
+      '#add-feature-pack, ' +
+      '#cart-extra-flavors button, ' +
+      '#kit-options [data-role="plus"]'
+    ).forEach(button => {
+      button.disabled = !enabled;
+    });
+
+  }
+
+  async function initializeShopifyCatalog() {
+
+    setCatalogControls(false);
+
+    try {
+
+      shopifyCatalog = await loadBeupCatalog();
+
+      // Nosso modelo atual utiliza o mesmo
+      // preço por pack de 6 em todos os sabores.
+
+      const packPrices = flavors.map(
+        flavor => shopifyCatalog[flavor].price
+      );
+
+      if (new Set(packPrices).size !== 1) {
+        throw new Error(
+          'Os sabores possuem preços diferentes.'
+        );
+      }
+
+      if (
+        Object.values(shopifyCatalog).some(
+          product => !product.available
+        )
+      ) {
+        throw new Error(
+          'Existem produtos indisponíveis no catálogo.'
+        );
+      }
+
+      prices.groupOfSix = packPrices[0];
+      prices.tasting = shopifyCatalog.Degustacao.price;
+
+      catalogReady = true;
+
+const savedCart = await readShopifyCart();
+
+cartReady = true;
+
+applyShopifyCart(savedCart);
+
+selectProduct(currentProduct);
+
+refreshCartControls();
+
+console.log('Carrinho Shopify sincronizado!');
+
+      console.log(
+        'Catálogo BE.UP sincronizado com a Shopify!'
+      );
+
+      console.table(shopifyCatalog);
+
+    } catch (error) {
+
+      catalogReady = false;
+cartReady = false;
+
+refreshCartControls();
+
+      $('#pack-price').textContent =
+        'Produtos temporariamente indisponíveis';
+
+      console.error(
+        'Erro ao carregar catálogo Shopify:',
+        error
+      );
+
+      toast(
+        'Não foi possível carregar os produtos.'
+      );
+
+    }
+
+  }
+
   renderCart();
+
+  initializeShopifyCatalog();
+
 })();
+
 
