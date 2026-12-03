@@ -2058,82 +2058,124 @@ socialTabs.forEach((tab, index) => {
 
   }
 
-  async function initializeShopifyCatalog() {
+  
+async function initializeShopifyCatalog() {
 
-    setCatalogControls(false);
+  setCatalogControls(false);
 
-    try {
+  catalogReady = false;
+  cartReady = false;
 
-      shopifyCatalog = await loadBeupCatalog();
+  // ETAPA 1 — CARREGAR CATÁLOGO
 
-      // Nosso modelo atual utiliza o mesmo
-      // preço por pack de 6 em todos os sabores.
+  try {
 
-      const packPrices = flavors.map(
-        flavor => shopifyCatalog[flavor].price
-      );
+    console.log('BE.UP: carregando catálogo...');
 
-      if (new Set(packPrices).size !== 1) {
-        throw new Error(
-          'Os sabores possuem preços diferentes.'
-        );
-      }
+    shopifyCatalog = await loadBeupCatalog();
 
-      if (
-        Object.values(shopifyCatalog).some(
-          product => !product.available
-        )
-      ) {
-        throw new Error(
-          'Existem produtos indisponíveis no catálogo.'
-        );
-      }
+    const packPrices = flavors.map(
+      flavor => shopifyCatalog[flavor].price
+    );
 
-      prices.groupOfSix = packPrices[0];
-      prices.tasting = shopifyCatalog.Degustacao.price;
+    if (new Set(packPrices).size !== 1) {
 
-      catalogReady = true;
-
-const savedCart = await readShopifyCart();
-
-cartReady = true;
-
-applyShopifyCart(savedCart);
-
-selectProduct(currentProduct);
-
-refreshCartControls();
-
-console.log('Carrinho Shopify sincronizado!');
-
-      console.log(
-        'Catálogo BE.UP sincronizado com a Shopify!'
-      );
-
-      console.table(shopifyCatalog);
-
-    } catch (error) {
-
-      catalogReady = false;
-cartReady = false;
-
-refreshCartControls();
-
-      $('#pack-price').textContent =
-        'Produtos temporariamente indisponíveis';
-
-      console.error(
-        'Erro ao carregar catálogo Shopify:',
-        error
-      );
-
-      toast(
-        'Não foi possível carregar os produtos.'
+      throw new Error(
+        'Os sabores possuem preços diferentes.'
       );
 
     }
 
+    const unavailable = Object.entries(shopifyCatalog)
+      .filter(([, product]) => !product.available)
+      .map(([name]) => name);
+
+    if (unavailable.length) {
+
+      throw new Error(
+        'Produtos indisponíveis: ' +
+        unavailable.join(', ')
+      );
+
+    }
+
+    prices.groupOfSix = packPrices[0];
+
+    prices.tasting =
+      shopifyCatalog.Degustacao.price;
+
+    catalogReady = true;
+
+    selectProduct(currentProduct);
+
+    console.log('BE.UP: catálogo carregado!');
+    console.table(shopifyCatalog);
+
+  } catch (error) {
+
+    catalogReady = false;
+    cartReady = false;
+
+    refreshCartControls();
+
+    $('#pack-price').textContent =
+      'Produtos temporariamente indisponíveis';
+
+    console.error(
+      'BE.UP — ERRO NO CATÁLOGO:',
+      error.message
+    );
+
+    toast(
+      'Não foi possível carregar os produtos.'
+    );
+
+    return;
+
   }
+
+
+  // ETAPA 2 — SINCRONIZAR CARRINHO
+
+  try {
+
+    console.log('BE.UP: consultando carrinho...');
+
+    const savedCart = await readShopifyCart();
+
+    applyShopifyCart(savedCart);
+
+    cartReady = true;
+
+    refreshCartControls();
+
+    console.log(
+      'BE.UP: carrinho sincronizado!'
+    );
+
+    console.log(
+      'BE.UP: botões de compra habilitados!'
+    );
+
+  } catch (error) {
+
+    cartReady = false;
+
+    refreshCartControls();
+
+    console.error(
+      'BE.UP — ERRO NO CARRINHO:',
+      error.message
+    );
+
+    toast(
+      'Não foi possível sincronizar o carrinho. Atualize a página.'
+    );
+
+  }
+
+}
+
 
   renderCart();
 
