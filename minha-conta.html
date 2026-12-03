@@ -69,6 +69,98 @@
 
     </section>
 
+
+<!-- CONCLUSÃO DO PRIMEIRO CADASTRO -->
+
+<section class="onboarding-section"
+         id="account-onboarding"
+         hidden>
+
+  <div class="onboarding-card">
+
+    <div class="onboarding-icon"
+         aria-hidden="true">
+
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+      </svg>
+
+    </div>
+
+    <span class="account-kicker">
+      SEU PRIMEIRO ACESSO
+    </span>
+
+    <h1>Prazer em conhecer você!</h1>
+
+    <p>
+      Falta pouco para deixar sua experiência
+      BE.UP ainda mais personalizada.
+    </p>
+
+    <form id="onboarding-form">
+
+      <div class="profile-grid">
+
+        <label class="full-width">
+          Nome
+
+          <input type="text"
+                 id="onboarding-first-name"
+                 autocomplete="given-name"
+                 placeholder="Como podemos te chamar?"
+                 maxlength="80"
+                 required>
+        </label>
+
+        <label class="full-width">
+          Sobrenome
+
+          <input type="text"
+                 id="onboarding-last-name"
+                 autocomplete="family-name"
+                 placeholder="Seu sobrenome"
+                 maxlength="80"
+                 required>
+        </label>
+
+        <label class="full-width">
+          E-mail
+
+          <input type="email"
+                 id="onboarding-email"
+                 readonly>
+        </label>
+
+      </div>
+
+      <button class="account-button"
+              id="onboarding-save"
+              type="submit">
+        Concluir meu cadastro →
+      </button>
+
+      <p id="onboarding-message"
+         role="status"></p>
+
+    </form>
+
+    <form method="post"
+          action="/api/auth/logout">
+
+      <button class="onboarding-logout"
+              type="submit">
+        Sair da conta
+      </button>
+
+    </form>
+
+  </div>
+
+</section>
+
+
     <!-- ÁREA AUTENTICADA -->
 
     <div id="account-dashboard" hidden>
@@ -390,8 +482,186 @@
 
             </div>
 
-            <div id="addresses-list"
-                 class="account-list"></div>
+            
+<div class="address-toolbar">
+
+  <button type="button"
+          class="account-button"
+          id="address-add">
+    + Novo endereço
+  </button>
+
+</div>
+
+<div id="addresses-list"
+     class="account-list"></div>
+
+<dialog class="address-dialog"
+        id="address-dialog"
+        aria-labelledby="address-form-title">
+
+  <div class="address-dialog-heading">
+
+    <h2 id="address-form-title">
+      Novo endereço
+    </h2>
+
+    <button type="button"
+            id="address-close"
+            aria-label="Fechar formulário">
+      &times;
+    </button>
+
+  </div>
+
+  <p>Informe os dados do local de entrega.</p>
+
+  <form id="address-form">
+
+    <div class="profile-grid">
+
+      <label>
+        Nome do destinatário
+
+        <input name="firstName"
+               autocomplete="given-name"
+               maxlength="80"
+               required>
+      </label>
+
+      <label>
+        Sobrenome
+
+        <input name="lastName"
+               autocomplete="family-name"
+               maxlength="80"
+               required>
+      </label>
+
+      <label>
+        CEP
+
+        <input name="zip"
+               autocomplete="postal-code"
+               inputmode="numeric"
+               placeholder="00000-000"
+               maxlength="9"
+               required>
+      </label>
+
+      <label>
+        Estado
+
+        <select name="zoneCode"
+                autocomplete="address-level1"
+                required>
+
+          <option value="">Selecione</option>
+          <option value="AC">Acre</option>
+          <option value="AL">Alagoas</option>
+          <option value="AP">Amapá</option>
+          <option value="AM">Amazonas</option>
+          <option value="BA">Bahia</option>
+          <option value="CE">Ceará</option>
+          <option value="DF">Distrito Federal</option>
+          <option value="ES">Espírito Santo</option>
+          <option value="GO">Goiás</option>
+          <option value="MA">Maranhão</option>
+          <option value="MT">Mato Grosso</option>
+          <option value="MS">Mato Grosso do Sul</option>
+          <option value="MG">Minas Gerais</option>
+          <option value="PA">Pará</option>
+          <option value="PB">Paraíba</option>
+          <option value="PR">Paraná</option>
+          <option value="PE">Pernambuco</option>
+          <option value="PI">Piauí</option>
+          <option value="RJ">Rio de Janeiro</option>
+          <option value="RN">Rio Grande do Norte</option>
+          <option value="RS">Rio Grande do Sul</option>
+          <option value="RO">Rondônia</option>
+          <option value="RR">Roraima</option>
+          <option value="SC">Santa Catarina</option>
+          <option value="SP">São Paulo</option>
+          <option value="SE">Sergipe</option>
+          <option value="TO">Tocantins</option>
+
+        </select>
+
+      </label>
+
+      <label class="full-width">
+        Cidade
+
+        <input name="city"
+               autocomplete="address-level2"
+               maxlength="100"
+               required>
+      </label>
+
+      <label class="full-width">
+        Rua, avenida e número
+
+        <input name="address1"
+               autocomplete="address-line1"
+               placeholder="Ex.: Rua das Flores, 100"
+               maxlength="200"
+               required>
+      </label>
+
+      <label class="full-width">
+        Bairro e complemento
+
+        <input name="address2"
+               autocomplete="address-line2"
+               placeholder="Bairro, apartamento, bloco..."
+               maxlength="200"
+               required>
+      </label>
+
+      <label class="full-width">
+        Telefone para contato (opcional)
+
+        <input name="phoneNumber"
+               type="tel"
+               autocomplete="tel"
+               placeholder="(11) 99999-9999"
+               maxlength="25">
+      </label>
+
+    </div>
+
+    <label class="address-default-check">
+
+      <input name="defaultAddress"
+             type="checkbox">
+
+      Definir como endereço principal
+
+    </label>
+
+    <div class="address-form-actions">
+
+      <button type="submit"
+              class="account-button"
+              id="address-save">
+        Salvar endereço →
+      </button>
+
+      <button type="button"
+              class="account-button outline"
+              id="address-cancel">
+        Cancelar
+      </button>
+
+    </div>
+
+    <p id="address-message"
+       role="status"></p>
+
+  </form>
+
+</dialog>
+
 
             <p id="addresses-status" role="status"></p>
 
@@ -435,9 +705,10 @@
                   Sobrenome
 
                   <input type="text"
-                         id="profile-last-name"
-                         autocomplete="family-name"
-                         maxlength="80">
+                        id="profile-last-name"
+                        autocomplete="family-name"
+                        maxlength="80"
+                        required>
                 </label>
 
                 <label class="full-width">

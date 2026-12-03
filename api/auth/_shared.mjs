@@ -704,9 +704,18 @@ export async function accountDetails(req, res) {
 
               addresses(first: 10, after: $after) {
                 nodes {
-                  id
-                  formatted
-                }
+  id
+  firstName
+  lastName
+  address1
+  address2
+  city
+  zip
+  zoneCode
+  territoryCode
+  phoneNumber
+  formatted(withName: true)
+}
 
                 pageInfo {
                   hasNextPage
@@ -740,11 +749,27 @@ export async function accountDetails(req, res) {
         ? JSON.parse(req.body)
         : req.body;
 
-      if (body?.action !== 'updateProfile') {
-        return json(res, 400, {
-          error: 'Operação inválida.'
-        });
-      }
+      if ([
+  'createAddress',
+  'updateAddress',
+  'deleteAddress',
+  'setDefaultAddress'
+].includes(body?.action)) {
+
+  return await mutateCustomerAddress(
+    res,
+    discovery.graphql_api,
+    authenticated.token,
+    body
+  );
+
+}
+
+if (body?.action !== 'updateProfile') {
+  return json(res, 400, {
+    error: 'Operação inválida.'
+  });
+}
 
       if (
         typeof body.firstName !== 'string' ||
@@ -759,10 +784,11 @@ export async function accountDetails(req, res) {
       const lastName = body.lastName.trim();
 
       if (
-        !firstName ||
-        firstName.length > 80 ||
-        lastName.length > 80
-      ) {
+  !firstName ||
+  !lastName ||
+  firstName.length > 80 ||
+  lastName.length > 80
+) {
         return json(res, 400, {
           error: 'Confira o nome informado.'
         });
@@ -881,3 +907,362 @@ export async function accountDetails(req, res) {
 
 }
 
+
+// ==========================================
+// BE.UP — GERENCIAMENTO DE ENDEREÇOS
+// ==========================================
+
+async function mutateCustomerAddress(
+  res,
+  endpoint,
+  token,
+  body
+) {
+
+  const action = body.action;
+
+  const allowedStates = new Set(
+    'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'
+      .split(' ')
+  );
+
+  let query;
+  let mutation;
+  let variables = {};
+
+  // Operações em endereços existentes.
+
+  if (action !== 'createAddress') {
+
+    if (
+      typeof body.addressId !== 'string' ||
+      !body.addressId.startsWith(
+        'gid://shopify/CustomerAddress/'
+      ) ||
+      body.addressId.length > 250
+    ) {
+
+      return json(res, 400, {
+        error: 'Endereço inválido.'
+      });
+
+    }
+
+    variables.addressId = body.addressId;
+
+  }
+
+  // Validação dos dados de cadastro e edição.
+
+  if ([
+    'createAddress',
+    'updateAddress'
+  ].includes(action)) {
+
+    const source = body.address;
+
+    if (!source || typeof source !== 'object') {
+
+      return json(res, 400, {
+        error: 'Informe os dados do endereço.'
+      });
+
+    }
+
+    const limits = {
+      firstName: 80,
+      lastName: 80,
+      address1: 200,
+      address2: 200,
+      city: 100,
+      zip: 9,
+      zoneCode: 2,
+      phoneNumber: 25
+    };
+
+    const address = {};
+
+    for (const [field, limit] of Object.entries(limits)) {
+
+      if (
+        typeof source[field] !== 'string' ||
+        source[field].length > limit
+      ) {
+
+        return json(res, 400, {
+          error: 'Confira os campos do endereço.'
+        });
+
+      }
+
+      address[field] = source[field].trim();
+
+    }
+
+    address.zip = address.zip.replace(/\D/g, '');
+
+    address.zoneCode =
+      address.zoneCode.toUpperCase();
+
+    if (
+      !address.firstName ||
+      !address.lastName ||
+      !address.address1 ||
+      !address.address2 ||
+      !address.city ||
+      !/^\d{8}$/.test(address.zip) ||
+      !allowedStates.has(address.zoneCode)
+    ) {
+
+      return json(res, 400, {
+        error: 'Preencha corretamente os campos obrigatórios.'
+      });
+
+    }
+
+    address.zip = address.zip.replace(
+      /^(\d{5})(\d{3})$/,
+      '$1-$2'
+    );
+
+    // Telefone no padrão internacional E.164.
+
+    if (address.phoneNumber) {
+
+      let digits =
+        address.phoneNumber.replace(/\D/g, '');
+
+      if ([10, 11].includes(digits.length)) {
+        digits = '55' + digits;
+      }
+
+      if (!/^55\d{10,11}$/.test(digits)) {
+
+        return json(res, 400, {
+          error: 'Informe um telefone válido com DDD.'
+        });
+
+      }
+
+      address.phoneNumber = '+' + digits;
+
+    } else {
+
+      address.phoneNumber = null;
+
+    }
+
+    address.territoryCode = 'BR';
+
+    variables.address = address;
+
+    // Nunca envia false ao atualizar o endereço
+    // principal, pois a Shopify não permite
+    // retirar essa condição sem definir outro.
+
+    if (body.defaultAddress === true) {
+      variables.defaultAddress = true;
+    }
+
+  }
+
+  // CADASTRAR ENDEREÇO
+
+  if (action === 'createAddress') {
+
+    mutation = 'customerAddressCreate';
+
+    query = `
+      mutation CreateAddress(
+        $address: CustomerAddressInput!,
+        $defaultAddress: Boolean
+      ) {
+        customerAddressCreate(
+          address: $address,
+          defaultAddress: $defaultAddress
+        ) {
+          customerAddress {
+            id
+          }
+          userErrors {
+            code
+          }
+        }
+      }
+    `;
+
+  }
+
+  // EDITAR ENDEREÇO
+
+  else if (action === 'updateAddress') {
+
+    mutation = 'customerAddressUpdate';
+
+    query = `
+      mutation UpdateAddress(
+        $addressId: ID!,
+        $address: CustomerAddressInput!,
+        $defaultAddress: Boolean
+      ) {
+        customerAddressUpdate(
+          addressId: $addressId,
+          address: $address,
+          defaultAddress: $defaultAddress
+        ) {
+          customerAddress {
+            id
+          }
+          userErrors {
+            code
+          }
+        }
+      }
+    `;
+
+  }
+
+  // DEFINIR COMO PRINCIPAL
+
+  else if (action === 'setDefaultAddress') {
+
+    mutation = 'customerAddressUpdate';
+
+    query = `
+      mutation SetDefaultAddress(
+        $addressId: ID!
+      ) {
+        customerAddressUpdate(
+          addressId: $addressId,
+          defaultAddress: true
+        ) {
+          customerAddress {
+            id
+          }
+          userErrors {
+            code
+          }
+        }
+      }
+    `;
+
+  }
+
+  // EXCLUIR ENDEREÇO
+
+  else if (action === 'deleteAddress') {
+
+    mutation = 'customerAddressDelete';
+
+    query = `
+      mutation DeleteAddress(
+        $addressId: ID!
+      ) {
+        customerAddressDelete(
+          addressId: $addressId
+        ) {
+          deletedAddressId
+          userErrors {
+            code
+          }
+        }
+      }
+    `;
+
+  }
+
+  else {
+
+    return json(res, 400, {
+      error: 'Operação inválida.'
+    });
+
+  }
+
+  const response = await fetch(endpoint, {
+
+    method: 'POST',
+
+    redirect: 'error',
+
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: token
+    },
+
+    body: JSON.stringify({
+      query,
+      variables
+    })
+
+  });
+
+  if (response.status === 401) {
+
+    res.setHeader(
+      'Set-Cookie',
+      clearCookie(SESSION)
+    );
+
+    return json(res, 401, {
+      authenticated: false
+    });
+
+  }
+
+  if (!response.ok) {
+    throw new Error('Falha na operação de endereço.');
+  }
+
+  const result = await response.json();
+
+  if (result.errors?.length || !result.data) {
+    throw new Error('Consulta de endereço inválida.');
+  }
+
+  const data = result.data[mutation];
+
+  const errors = data?.userErrors || [];
+
+  if (errors.length) {
+
+    const code = errors[0].code;
+
+    const messages = {
+
+      DELETING_CUSTOMER_DEFAULT_ADDRESS_NOT_ALLOWED:
+        'Defina outro endereço como principal antes de excluir este.',
+
+      DEMOTING_CUSTOMER_DEFAULT_ADDRESS_NOT_ALLOWED:
+        'Selecione outro endereço principal primeiro.',
+
+      CUSTOMER_ADDRESS_ALREADY_EXISTS:
+        'Este endereço já está cadastrado.',
+
+      ADDRESS_ID_DOES_NOT_EXIST:
+        'O endereço não foi encontrado. Atualize a página.'
+
+    };
+
+    return json(res, 400, {
+
+      error: messages[code] ||
+        'Não foi possível salvar a alteração. Confira os dados.'
+
+    });
+
+  }
+
+  const confirmed = action === 'deleteAddress'
+    ? data?.deletedAddressId
+    : data?.customerAddress?.id;
+
+  if (!confirmed) {
+    throw new Error('Operação não confirmada pela Shopify.');
+  }
+
+  return json(res, 200, {
+    success: true
+  });
+
+}

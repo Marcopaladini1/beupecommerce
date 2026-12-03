@@ -12,6 +12,9 @@
   const dashboard = $('#account-dashboard');
   const login = $('#account-login');
 
+  const onboarding = $('#account-onboarding');
+  const accountIntro = $('.account-intro');
+
   let customer = null;
   let orders = [];
   let addresses = [];
@@ -46,6 +49,17 @@
     addresses = [];
 
     dashboard.hidden = true;
+onboarding.hidden = true;
+accountIntro.hidden = false;
+
+$('#onboarding-form').reset();
+$('#address-form').reset();
+
+const addressDialog = $('#address-dialog');
+
+if (addressDialog.open) {
+  addressDialog.close();
+}
 
     $('#orders-list').replaceChildren();
     $('#deliveries-list').replaceChildren();
@@ -176,6 +190,152 @@
     }
 
   }
+
+
+// ==========================================
+// CONCLUSÃO DO PRIMEIRO CADASTRO
+// ==========================================
+
+function needsOnboarding() {
+
+  return (
+    !customer?.firstName?.trim() ||
+    !customer?.lastName?.trim()
+  );
+
+}
+
+function showOnboarding() {
+
+  dashboard.hidden = true;
+  accountIntro.hidden = true;
+  onboarding.hidden = false;
+
+  $('#onboarding-first-name').value =
+    customer.firstName || '';
+
+  $('#onboarding-last-name').value =
+    customer.lastName || '';
+
+  $('#onboarding-email').value =
+    customer.email || '';
+
+  $('#onboarding-message').textContent = '';
+
+  $('#onboarding-first-name').focus();
+
+}
+
+function showAccountDashboard() {
+
+  onboarding.hidden = true;
+  accountIntro.hidden = false;
+
+  renderProfile();
+
+  dashboard.hidden = false;
+  login.hidden = true;
+
+  showView('overview');
+
+}
+
+$('#onboarding-form').addEventListener(
+  'submit',
+  async event => {
+
+    event.preventDefault();
+
+    if (!customer || sessionEnded) return;
+
+    const button = $('#onboarding-save');
+    const message = $('#onboarding-message');
+
+    const firstName =
+      $('#onboarding-first-name').value.trim();
+
+    const lastName =
+      $('#onboarding-last-name').value.trim();
+
+    if (!firstName || !lastName) {
+
+      message.textContent =
+        'Preencha seu nome e sobrenome.';
+
+      return;
+
+    }
+
+    button.disabled = true;
+
+    button.textContent =
+      'Concluindo cadastro...';
+
+    message.textContent = '';
+
+    try {
+
+      const result = await accountRequest(
+        '/api/auth/details',
+        {
+
+          method: 'POST',
+
+          headers: {
+            'Content-Type': 'application/json'
+          },
+
+          body: JSON.stringify({
+            action: 'updateProfile',
+            firstName,
+            lastName
+          })
+
+        }
+      );
+
+      customer = {
+        ...customer,
+        ...result.customer
+      };
+
+      if (needsOnboarding()) {
+        throw new Error(
+          'Não foi possível concluir seu cadastro.'
+        );
+      }
+
+      $('#onboarding-form').reset();
+
+      showAccountDashboard();
+
+      window.scrollTo({
+        top: 0,
+        behavior: 'auto'
+      });
+
+    } catch (error) {
+
+      if (!sessionEnded) {
+
+        message.textContent =
+          error.message ||
+          'Não foi possível salvar seu cadastro.';
+
+      }
+
+    } finally {
+
+      button.disabled = false;
+
+      button.textContent =
+        'Concluir meu cadastro →';
+
+    }
+
+  }
+);
+
 
   // ==========================================
   // PERFIL DO CLIENTE
@@ -685,57 +845,175 @@
   // ENDEREÇOS
   // ==========================================
 
-  function renderAddresses() {
+  
+function renderAddresses() {
 
-    const list = $('#addresses-list');
+  const list = $('#addresses-list');
 
-    list.replaceChildren();
+  list.replaceChildren();
 
-    if (!addresses.length) {
+  if (!addresses.length) {
 
-      list.append(
+    list.append(
+      element(
+        'p',
+        'account-empty',
+        'Você ainda não possui endereços cadastrados.'
+      )
+    );
+
+    return;
+
+  }
+
+  addresses.forEach((address, index) => {
+
+    const isDefault =
+      address.id === defaultAddressId;
+
+    const card = element(
+      'article',
+      'account-card address-card'
+    );
+
+    const top = element(
+      'div',
+      'address-card-top'
+    );
+
+    top.append(
+      element(
+        'strong',
+        '',
+        isDefault
+          ? 'Endereço principal'
+          : 'Endereço ' + (index + 1)
+      )
+    );
+
+    if (isDefault) {
+
+      top.append(
         element(
-          'p',
-          'account-empty',
-          'Você ainda não possui endereços cadastrados.'
+          'span',
+          'order-status',
+          'Principal'
         )
       );
-
-      return;
 
     }
 
-    addresses.forEach((address, index) => {
+    card.append(top);
 
-      const card = element(
-        'article',
-        'account-card address-card'
-      );
+    (address.formatted || []).forEach(line => {
 
       card.append(
-        element(
-          'strong',
-          '',
-
-          address.id === defaultAddressId
-            ? 'Endereço principal'
-            : 'Endereço ' + (index + 1)
-        )
+        element('p', '', line)
       );
-
-      (address.formatted || []).forEach(line => {
-
-        card.append(
-          element('p', '', line)
-        );
-
-      });
-
-      list.append(card);
 
     });
 
-  }
+    if (address.phoneNumber) {
+
+      card.append(
+        element('p', '', address.phoneNumber)
+      );
+
+    }
+
+    const actions = element(
+      'div',
+      'address-card-actions'
+    );
+
+    // Editar endereço brasileiro.
+
+    if (address.territoryCode === 'BR') {
+
+      const edit = element(
+        'button',
+        '',
+        'Editar'
+      );
+
+      edit.type = 'button';
+
+      edit.addEventListener(
+        'click',
+        () => openAddressForm(address)
+      );
+
+      actions.append(edit);
+
+    }
+
+    // Endereços não principais podem ser
+    // definidos como principais ou excluídos.
+
+    if (!isDefault) {
+
+      const makeDefault = element(
+        'button',
+        '',
+        'Definir como principal'
+      );
+
+      makeDefault.type = 'button';
+
+      makeDefault.addEventListener(
+        'click',
+        () => {
+
+          saveAddressChange({
+            action: 'setDefaultAddress',
+            addressId: address.id
+          });
+
+        }
+      );
+
+      const remove = element(
+        'button',
+        'address-delete',
+        'Excluir'
+      );
+
+      remove.type = 'button';
+
+      remove.addEventListener(
+        'click',
+        () => {
+
+          if (addressSaving || addressesLoading) return;
+
+          const confirmed = window.confirm(
+            'Deseja realmente excluir este endereço?'
+          );
+
+          if (!confirmed) return;
+
+          saveAddressChange({
+            action: 'deleteAddress',
+            addressId: address.id
+          });
+
+        }
+      );
+
+      actions.append(makeDefault, remove);
+
+    }
+
+    if (actions.childElementCount) {
+      card.append(actions);
+    }
+
+    list.append(card);
+
+  });
+
+}
+
 
   async function loadAddresses() {
 
@@ -820,9 +1098,334 @@
   }
 
   $('#addresses-more').addEventListener(
-    'click',
-    loadAddresses
+  'click',
+  () => {
+
+    if (!addressSaving) {
+      loadAddresses();
+    }
+
+  }
+);
+
+
+// ==========================================
+// CADASTRAR E EDITAR ENDEREÇOS
+// ==========================================
+
+const addressDialog = $('#address-dialog');
+const addressForm = $('#address-form');
+
+let editingAddressId = null;
+let addressSaving = false;
+
+function openAddressForm(address = null) {
+
+  if (
+    sessionEnded ||
+    !customer ||
+    addressSaving ||
+    addressesLoading
+  ) return;
+
+  addressForm.reset();
+
+  editingAddressId = address?.id || null;
+
+  $('#address-form-title').textContent =
+    editingAddressId
+      ? 'Editar endereço'
+      : 'Novo endereço';
+
+  $('#address-message').textContent = '';
+
+  const fields = addressForm.elements;
+
+  fields.firstName.value =
+    address?.firstName ?? customer.firstName ?? '';
+
+  fields.lastName.value =
+    address?.lastName ?? customer.lastName ?? '';
+
+  fields.zip.value =
+    address?.zip || '';
+
+  fields.zoneCode.value =
+    address?.zoneCode || '';
+
+  fields.city.value =
+    address?.city || '';
+
+  fields.address1.value =
+    address?.address1 || '';
+
+  fields.address2.value =
+    address?.address2 || '';
+
+  fields.phoneNumber.value =
+    address?.phoneNumber || '';
+
+  const isDefault = Boolean(
+    editingAddressId &&
+    editingAddressId === defaultAddressId
   );
+
+  fields.defaultAddress.checked =
+    isDefault || !addresses.length;
+
+  fields.defaultAddress.disabled =
+    isDefault;
+
+  addressDialog.showModal();
+
+}
+
+function closeAddressForm() {
+
+  if (addressSaving) return;
+
+  addressDialog.close();
+
+  addressForm.reset();
+
+  editingAddressId = null;
+
+}
+
+$('#address-add').addEventListener(
+  'click',
+  () => openAddressForm()
+);
+
+$('#address-close').addEventListener(
+  'click',
+  closeAddressForm
+);
+
+$('#address-cancel').addEventListener(
+  'click',
+  closeAddressForm
+);
+
+addressDialog.addEventListener(
+  'cancel',
+  event => {
+
+    event.preventDefault();
+
+    closeAddressForm();
+
+  }
+);
+
+
+// Formatação automática do CEP.
+
+addressForm.elements.zip.addEventListener(
+  'input',
+  event => {
+
+    let value = event.target.value
+      .replace(/\D/g, '')
+      .slice(0, 8);
+
+    if (value.length > 5) {
+
+      value =
+        value.slice(0, 5) +
+        '-' +
+        value.slice(5);
+
+    }
+
+    event.target.value = value;
+
+  }
+);
+
+
+// Enviar formulário para o backend.
+
+addressForm.addEventListener(
+  'submit',
+  async event => {
+
+    event.preventDefault();
+
+    if (addressSaving || sessionEnded) return;
+
+    const fields = addressForm.elements;
+
+    const payload = {
+
+      action: editingAddressId
+        ? 'updateAddress'
+        : 'createAddress',
+
+      address: {
+
+        firstName: fields.firstName.value,
+        lastName: fields.lastName.value,
+        zip: fields.zip.value,
+        zoneCode: fields.zoneCode.value,
+        city: fields.city.value,
+        address1: fields.address1.value,
+        address2: fields.address2.value,
+        phoneNumber: fields.phoneNumber.value
+
+      },
+
+      defaultAddress:
+        fields.defaultAddress.checked
+
+    };
+
+    if (editingAddressId) {
+      payload.addressId = editingAddressId;
+    }
+
+    await saveAddressChange(payload);
+
+  }
+);
+
+
+// Controla todas as ações durante uma alteração.
+
+function setAddressBusy(busy) {
+
+  const buttons = $$(
+    '#address-add, ' +
+    '#address-save, ' +
+    '#address-cancel, ' +
+    '#address-close, ' +
+    '#addresses-more, ' +
+    '.address-card-actions button'
+  );
+
+  buttons.forEach(button => {
+    button.disabled = busy;
+  });
+
+  $('#address-save').textContent =
+    busy
+      ? 'Salvando...'
+      : 'Salvar endereço →';
+
+}
+
+
+// Executa a alteração e consulta novamente
+// os dados oficiais da Shopify.
+
+async function saveAddressChange(payload) {
+
+  if (
+    addressSaving ||
+    addressesLoading ||
+    sessionEnded
+  ) return;
+
+  addressSaving = true;
+
+  setAddressBusy(true);
+
+  const insideDialog = addressDialog.open;
+
+  const message = insideDialog
+    ? $('#address-message')
+    : $('#addresses-status');
+
+  message.textContent = 'Processando alteração...';
+
+  try {
+
+    const result = await accountRequest(
+      '/api/auth/details',
+      {
+
+        method: 'POST',
+
+        headers: {
+          'Content-Type': 'application/json'
+        },
+
+        body: JSON.stringify(payload)
+
+      }
+    );
+
+    if (!result.success) {
+
+      throw new Error(
+        'Não foi possível confirmar a alteração.'
+      );
+
+    }
+
+    if (addressDialog.open) {
+      addressDialog.close();
+    }
+
+    addressForm.reset();
+
+    editingAddressId = null;
+
+    addresses = [];
+    addressesCursor = null;
+    hasMoreAddresses = false;
+    addressesLoaded = false;
+    defaultAddressId = null;
+
+    $('#addresses-list').replaceChildren();
+
+    await loadAddresses();
+
+    if (sessionEnded) return;
+
+    const successMessages = {
+
+      createAddress:
+        'Endereço cadastrado com sucesso!',
+
+      updateAddress:
+        'Endereço atualizado com sucesso!',
+
+      deleteAddress:
+        'Endereço excluído com sucesso!',
+
+      setDefaultAddress:
+        'Endereço principal atualizado!'
+
+    };
+
+    $('#addresses-status').textContent =
+      addressesLoaded
+
+        ? successMessages[payload.action]
+
+        : 'Alteração salva. Não foi possível atualizar a lista. Tente carregar novamente.';
+
+  } catch (error) {
+
+    if (!sessionEnded) {
+
+      message.textContent =
+        error.message ||
+        'Não foi possível confirmar a operação. Confira seus endereços antes de tentar novamente.';
+
+    }
+
+  } finally {
+
+    addressSaving = false;
+
+    setAddressBusy(false);
+
+  }
+
+}
+
 
   // ==========================================
   // INICIALIZAÇÃO
@@ -866,12 +1469,15 @@
 
       customer = result.customer;
 
-      renderProfile();
+if (needsOnboarding()) {
 
-      dashboard.hidden = false;
-      login.hidden = true;
+  showOnboarding();
 
-      showView('overview');
+} else {
+
+  showAccountDashboard();
+
+}
 
     } catch (error) {
 
@@ -893,11 +1499,18 @@
 
   window.addEventListener('pagehide', event => {
 
-    if (event.persisted) {
-      dashboard.hidden = true;
+  if (event.persisted) {
+
+    dashboard.hidden = true;
+    onboarding.hidden = true;
+
+    if (addressDialog.open) {
+      addressDialog.close();
     }
 
-  });
+  }
+
+});
 
   window.addEventListener('pageshow', event => {
 

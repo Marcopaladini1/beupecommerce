@@ -598,6 +598,255 @@ svg {
   text-decoration: underline;
 }
 
+
+/* =========================================
+   PRIMEIRO ACESSO
+   ========================================= */
+
+.onboarding-section {
+  display: grid;
+  place-items: center;
+  padding: 12px 0 30px;
+}
+
+.onboarding-card {
+  width: min(100%, 490px);
+  padding: clamp(24px, 5vw, 44px);
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+}
+
+.onboarding-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 24px;
+  border-radius: 50%;
+  background: var(--purple-light);
+  color: var(--purple);
+}
+
+.onboarding-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.onboarding-card h1 {
+  margin: 10px 0;
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -.045em;
+}
+
+.onboarding-card > p {
+  margin: 0 0 26px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+#onboarding-save {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 24px;
+}
+
+#onboarding-message,
+#address-message {
+  margin: 12px 0 0;
+  color: var(--purple);
+  font-size: 13px;
+}
+
+.onboarding-logout {
+  display: block;
+  margin: 18px auto 0;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.onboarding-logout:hover {
+  color: var(--purple);
+}
+
+
+/* =========================================
+   GERENCIAMENTO DE ENDEREÇOS
+   ========================================= */
+
+.address-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 20px;
+}
+
+.address-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.address-card-top strong {
+  margin: 0;
+}
+
+.address-card-top svg {
+  color: var(--purple);
+}
+
+.address-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 15px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.address-card-actions button {
+  padding: 5px 0;
+  color: var(--purple);
+  background: transparent;
+  border: 0;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.address-card-actions button:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.address-card-actions .address-delete {
+  color: #B94040;
+}
+
+
+/* MODAL */
+
+.address-dialog {
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(22px, 4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: #FFFFFF;
+  color: var(--ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.address-dialog::backdrop {
+  background: rgba(27, 15, 37, .55);
+  backdrop-filter: blur(3px);
+}
+
+.address-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.address-dialog-heading h2 {
+  margin: 0;
+  font-size: 28px;
+  letter-spacing: -.04em;
+}
+
+#address-close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--purple-light);
+  color: var(--purple);
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.address-dialog > p {
+  margin: 10px 0 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.profile-grid select {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid #DDD8E3;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.profile-grid select:focus-visible {
+  outline: 3px solid #B88CE6;
+  outline-offset: 3px;
+}
+
+.address-default-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.address-default-check input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--purple);
+}
+
+.address-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+@media (max-width: 768px) {
+
+  .onboarding-section {
+    padding: 0 0 20px;
+  }
+
+  .onboarding-card {
+    border-radius: 22px;
+  }
+
+  .address-toolbar {
+    justify-content: stretch;
+  }
+
+  #address-add {
+    width: 100%;
+  }
+
+  .address-form-actions > button {
+    flex: 1;
+  }
+
+}
+
+
 /* TABLET */
 
 @media (max-width: 900px) {
