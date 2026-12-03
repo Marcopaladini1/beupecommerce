@@ -1292,9 +1292,15 @@ async function storefrontServerRequest(
   const privateToken =
     process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN;
 
-  if (!privateToken) {
-    throw new Error('Token Storefront não configurado.');
-  }
+  if (!privateToken?.trim()) {
+
+  console.error(
+    'BEUP CART: Token privado não configurado na Vercel.'
+  );
+
+  throw new Error('Token Storefront não configurado.');
+
+}
 
   const ip = String(
     req.headers['x-vercel-forwarded-for'] ||
@@ -1326,14 +1332,30 @@ async function storefrontServerRequest(
   );
 
   if (!response.ok) {
-    throw new Error('Storefront API indisponível.');
-  }
 
-  const result = await response.json();
+  console.error(
+    'BEUP CART: Shopify HTTP',
+    response.status
+  );
 
-  if (result.errors?.length || !result.data) {
-    throw new Error('Consulta Storefront inválida.');
-  }
+  throw new Error('Storefront API indisponível.');
+
+}
+
+const result = await response.json();
+
+if (result.errors?.length || !result.data) {
+
+  console.error(
+    'BEUP CART: Erro GraphQL',
+    result.errors?.map(error => ({
+      code: error.extensions?.code || 'SEM_CODIGO'
+    }))
+  );
+
+  throw new Error('Consulta Storefront inválida.');
+
+}
 
   return result.data;
 
@@ -1707,8 +1729,14 @@ export async function cartHandler(req, res) {
       }
 
       if (!result?.cart?.id) {
-        throw new Error('Carrinho não atualizado.');
-      }
+
+  console.error(
+    'BEUP CART: Shopify não confirmou a criação ou adição.'
+  );
+
+  throw new Error('Carrinho não atualizado.');
+
+}
 
       await storeCartCookie(
         res,
