@@ -106,125 +106,6 @@ async function listarVariantes() {
 }
 
 
-async function testarCarrinho() {
-  try {
-    const data = await testShopifyConnection();
-
-    if (!data) return;
-
-    const variants = data.products.nodes.flatMap(
-      product => product.variants.nodes
-    );
-
-    const laranja = variants.find(
-      variant => variant.sku === 'BEUP-LAR-06'
-    );
-
-    const uva = variants.find(
-      variant => variant.sku === 'BEUP-UVA-06'
-    );
-
-    if (!laranja?.availableForSale ||
-        !uva?.availableForSale) {
-      throw new Error('Produtos indisponíveis.');
-    }
-
-    const result = await shopifyRequest(`
-      mutation CriarCarrinho($input: CartInput!) {
-        cartCreate(input: $input) {
-          cart {
-            totalQuantity
-
-            cost {
-              subtotalAmount {
-                amount
-                currencyCode
-              }
-              totalAmount {
-                amount
-                currencyCode
-              }
-            }
-
-            lines(first: 10) {
-              nodes {
-                quantity
-                merchandise {
-                  ... on ProductVariant {
-                    title
-                    sku
-                  }
-                }
-              }
-            }
-          }
-
-          userErrors {
-            field
-            message
-          }
-
-          warnings {
-            code
-            message
-          }
-        }
-      }
-    `, {
-      input: {
-        buyerIdentity: {
-          countryCode: 'BR'
-        },
-        lines: [
-          {
-            merchandiseId: laranja.id,
-            quantity: 2
-          },
-          {
-            merchandiseId: uva.id,
-            quantity: 1
-          }
-        ]
-      }
-    });
-
-    const response = result.cartCreate;
-
-    if (response.userErrors.length) {
-      console.error(response.userErrors);
-      return;
-    }
-
-    if (response.warnings.length) {
-      console.warn(response.warnings);
-    }
-
-    const cart = response.cart;
-
-    if (!cart) {
-      throw new Error('Carrinho não criado.');
-    }
-
-    console.log('Carrinho Shopify criado com sucesso!');
-
-    console.table(
-      cart.lines.nodes.map(line => ({
-        Sabor: line.merchandise.title,
-        SKU: line.merchandise.sku,
-        Packs: line.quantity,
-        Garrafas: line.quantity * 6
-      }))
-    );
-
-    console.log('Total de packs:', cart.totalQuantity);
-    console.log('Subtotal:', cart.cost.subtotalAmount);
-
-  } catch (error) {
-    console.error('Erro no carrinho:', error);
-  }
-}
-
-
 // CATÁLOGO OFICIAL DA BE.UP
 
 const BEUP_SKUS = {
@@ -305,282 +186,155 @@ async function loadBeupCatalog() {
 
 
 
+
 // ==========================================
-// CARRINHO SHOPIFY — BE.UP
+// CARRINHO SHOPIFY — BACKEND BE.UP
 // ==========================================
 
-const BEUP_CART_KEY = 'beup-shopify-cart-test';
+// Remove o armazenamento utilizado
+// na versão anterior de testes.
 
-let shopifyCartId = sessionStorage.getItem(BEUP_CART_KEY);
+try {
 
-function saveShopifyCartId(id) {
-  shopifyCartId = id;
+  sessionStorage.removeItem(
+    'beup-shopify-cart-test'
+  );
 
-  if (id) {
-    sessionStorage.setItem(BEUP_CART_KEY, id);
-  } else {
-    sessionStorage.removeItem(BEUP_CART_KEY);
-  }
+} catch {
+  // O novo carrinho não depende
+  // do sessionStorage.
 }
 
-// Consultar o carrinho real
+
+// Comunicação com o backend da BE.UP.
+
+async function beupCartRequest(
+  action,
+  payload = {}
+) {
+
+  const execute = async () => {
+
+    const response = await fetch(
+      '/api/cart',
+      {
+
+        method: 'POST',
+
+        credentials: 'same-origin',
+
+        cache: 'no-store',
+
+        headers: {
+          'Content-Type': 'application/json'
+        },
+
+        body: JSON.stringify({
+          ...payload,
+          action
+        })
+
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+
+      const error = new Error(
+        result.error ||
+        'Não foi possível atualizar o carrinho.'
+      );
+
+      error.name = 'BeupCartError';
+
+      throw error;
+
+    }
+
+    return result;
+
+  };
+
+  // Serializa operações entre abas quando
+  // o navegador oferece suporte a Web Locks.
+
+  if (navigator.locks?.request) {
+
+    return navigator.locks.request(
+      'beup-cart',
+      execute
+    );
+
+  }
+
+  return execute();
+
+}
+
+
+// ==========================================
+// CONSULTAR CARRINHO
+// ==========================================
 
 async function readShopifyCart() {
 
-  if (!shopifyCartId) return null;
+  const result = await beupCartRequest(
+    'read'
+  );
 
-  let after = null;
-  let result = null;
-  const lines = [];
-
-  do {
-
-    const data = await shopifyRequest(`
-      query ConsultarCarrinho($id: ID!, $after: String) {
-        cart(id: $id) {
-          id
-
-          cost {
-            subtotalAmount {
-              amount
-              currencyCode
-            }
-          }
-
-          lines(first: 250, after: $after) {
-            nodes {
-              id
-              quantity
-
-              attributes {
-                key
-                value
-              }
-
-              merchandise {
-                ... on ProductVariant {
-                  id
-                  sku
-                  title
-                }
-              }
-
-              cost {
-                totalAmount {
-                  amount
-                  currencyCode
-                }
-              }
-            }
-
-            pageInfo {
-              hasNextPage
-              endCursor
-            }
-          }
-        }
-      }
-    `, {
-      id: shopifyCartId,
-      after
-    });
-
-    if (!data.cart) {
-      saveShopifyCartId(null);
-      return null;
-    }
-
-    result = data.cart;
-
-    lines.push(...result.lines.nodes);
-
-    after = result.lines.pageInfo.hasNextPage
-      ? result.lines.pageInfo.endCursor
-      : null;
-
-  } while (after);
-
-  result.lines.nodes = lines;
-
-  return result;
-
-}
-
-// Criar ou acrescentar produtos ao carrinho
-
-async function addShopifyLines(lines) {
-
-  let result;
-
-  if (!shopifyCartId) {
-
-    const data = await shopifyRequest(`
-      mutation CriarCarrinho($input: CartInput!) {
-        cartCreate(input: $input) {
-          cart {
-            id
-          }
-
-          userErrors {
-            message
-          }
-
-          warnings {
-            code
-            message
-          }
-        }
-      }
-    `, {
-      input: {
-        buyerIdentity: {
-          countryCode: 'BR'
-        },
-        lines
-      }
-    });
-
-    result = data.cartCreate;
-
-  } else {
-
-    const data = await shopifyRequest(`
-      mutation AdicionarProdutos(
-        $id: ID!,
-        $lines: [CartLineInput!]!
-      ) {
-        cartLinesAdd(cartId: $id, lines: $lines) {
-          cart {
-            id
-          }
-
-          userErrors {
-            message
-          }
-
-          warnings {
-            code
-            message
-          }
-        }
-      }
-    `, {
-      id: shopifyCartId,
-      lines
-    });
-
-    result = data.cartLinesAdd;
-
-  }
-
-  if (!result.cart?.id) {
-    throw new Error('Não foi possível atualizar o carrinho.');
-  }
-
-  saveShopifyCartId(result.cart.id);
-
-  const updatedCart = await readShopifyCart();
-
-  if (!updatedCart) {
-    throw new Error('Carrinho indisponível.');
-  }
-
-  return {
-    cart: updatedCart,
-    adjusted:
-      result.userErrors.length > 0 ||
-      result.warnings.length > 0
-  };
-
-}
-
-// Remover produtos
-
-async function removeShopifyLines(lineIds) {
-
-  const data = await shopifyRequest(`
-    mutation RemoverProdutos(
-      $id: ID!,
-      $lines: [ID!]!
-    ) {
-      cartLinesRemove(cartId: $id, lineIds: $lines) {
-
-        cart {
-          id
-        }
-
-        userErrors {
-          message
-        }
-
-        warnings {
-          message
-        }
-
-      }
-    }
-  `, {
-    id: shopifyCartId,
-    lines: lineIds
-  });
-
-  const result = data.cartLinesRemove;
-
-  if (!result.cart?.id) {
-    throw new Error('Não foi possível remover o produto.');
-  }
-
-  saveShopifyCartId(result.cart.id);
-
-  const updatedCart = await readShopifyCart();
-
-  if (!updatedCart) {
-    throw new Error('Carrinho indisponível.');
-  }
-
-  return {
-    cart: updatedCart,
-    adjusted:
-      result.userErrors.length > 0 ||
-      result.warnings.length > 0
-  };
+  return result.cart;
 
 }
 
 
 // ==========================================
-// CHECKOUT OFICIAL DA SHOPIFY
+// ADICIONAR PRODUTOS
+// ==========================================
+
+async function addShopifyLines(lines) {
+
+  return beupCartRequest(
+    'add',
+    { lines }
+  );
+
+}
+
+
+// ==========================================
+// REMOVER PRODUTOS
+// ==========================================
+
+async function removeShopifyLines(lineIds) {
+
+  return beupCartRequest(
+    'remove',
+    { lineIds }
+  );
+
+}
+
+
+// ==========================================
+// CHECKOUT INTEGRADO À CONTA DO CLIENTE
 // ==========================================
 
 async function getShopifyCheckoutUrl() {
 
-  if (!shopifyCartId) {
-    throw new Error('Carrinho não encontrado.');
-  }
+  const result = await beupCartRequest(
+    'checkout'
+  );
 
-  const data = await shopifyRequest(`
-    query ConsultarCheckout($id: ID!) {
+  if (!result.checkoutUrl) {
 
-      cart(id: $id) {
-        checkoutUrl
-        totalQuantity
-      }
-
-    }
-  `, {
-    id: shopifyCartId
-  });
-
-  if (
-    !data.cart ||
-    !data.cart.checkoutUrl ||
-    data.cart.totalQuantity === 0
-  ) {
     throw new Error(
-      'Checkout indisponível ou carrinho vazio.'
+      'Checkout indisponível.'
     );
+
   }
 
-  return data.cart.checkoutUrl;
+  return result.checkoutUrl;
 
 }
+

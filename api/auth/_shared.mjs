@@ -1,5 +1,10 @@
 
-import { randomBytes } from 'node:crypto';
+import {
+  randomBytes,
+  createHash
+} from 'node:crypto';
+
+import { isIP } from 'node:net';
 
 import {
   EncryptJWT,
@@ -11,6 +16,9 @@ import {
 const FLOW = '__Host-beup-oauth';
 const SESSION = '__Host-beup-session';
 const ID_TOKEN = '__Host-beup-identity';
+
+const CART = '__Host-beup-cart';
+const CART_AGE = 60 * 60 * 24 * 7;
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -540,6 +548,13 @@ export async function logout(req, res) {
       });
     }
 
+    res.setHeader('Set-Cookie', [
+  clearCookie(FLOW),
+  clearCookie(SESSION),
+  clearCookie(ID_TOKEN),
+  clearCookie(CART)
+]);
+
     const identity = await readSession(
       req,
       ID_TOKEN
@@ -567,12 +582,6 @@ export async function logout(req, res) {
 
       destination = url.toString();
     }
-
-    res.setHeader('Set-Cookie', [
-      clearCookie(FLOW),
-      clearCookie(SESSION),
-      clearCookie(ID_TOKEN)
-    ]);
 
     return redirect(res, destination);
 
@@ -1264,5 +1273,724 @@ async function mutateCustomerAddress(
   return json(res, 200, {
     success: true
   });
+
+}
+
+
+// ==========================================
+// BE.UP — CARRINHO PROTEGIDO
+// ==========================================
+
+async function storefrontServerRequest(
+  req,
+  query,
+  variables = {}
+) {
+
+  const c = config();
+
+  const privateToken =
+    process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN;
+
+  if (!privateToken) {
+    throw new Error('Token Storefront não configurado.');
+  }
+
+  const ip = String(
+    req.headers['x-vercel-forwarded-for'] ||
+    req.headers['x-forwarded-for'] ||
+    ''
+  ).split(',')[0].trim();
+
+  const requestHeaders = {
+    'Content-Type': 'application/json',
+    'Shopify-Storefront-Private-Token': privateToken
+  };
+
+  if (isIP(ip)) {
+    requestHeaders['Shopify-Storefront-Buyer-IP'] = ip;
+  }
+
+  const response = await fetch(
+    `https://${c.domain}/api/2026-10/graphql.json`,
+    {
+      method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
+      headers: requestHeaders,
+      body: JSON.stringify({
+        query,
+        variables
+      })
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error('Storefront API indisponível.');
+  }
+
+  const result = await response.json();
+
+  if (result.errors?.length || !result.data) {
+    throw new Error('Consulta Storefront inválida.');
+  }
+
+  return result.data;
+
+}
+
+
+// Armazena o identificador exclusivamente
+// em um cookie criptografado.
+
+async function storeCartCookie(
+  res,
+  id,
+  owner = null
+) {
+
+  const encrypted = await seal(
+    CART,
+    { id, owner },
+    CART_AGE
+  );
+
+  res.setHeader(
+    'Set-Cookie',
+    cookie(CART, encrypted, CART_AGE)
+  );
+
+}
+
+
+// Consulta todos os produtos do carrinho.
+
+async function readServerCart(req, id) {
+
+  if (!id) return null;
+
+  let after = null;
+  let cart = null;
+
+  const lines = [];
+
+  do {
+
+    const data = await storefrontServerRequest(
+      req,
+      `
+        query ReadBeupCart(
+          $id: ID!,
+          $after: String
+        ) {
+
+          cart(id: $id) {
+
+            cost {
+              subtotalAmount {
+                amount
+                currencyCode
+              }
+            }
+
+            lines(first: 250, after: $after) {
+
+              nodes {
+
+                id
+                quantity
+
+                attributes {
+                  key
+                  value
+                }
+
+                merchandise {
+                  ... on ProductVariant {
+                    id
+                    sku
+                    title
+                  }
+                }
+
+                cost {
+                  totalAmount {
+                    amount
+                    currencyCode
+                  }
+                }
+
+              }
+
+              pageInfo {
+                hasNextPage
+                endCursor
+              }
+
+            }
+
+          }
+
+        }
+      `,
+      { id, after }
+    );
+
+    if (!data.cart) return null;
+
+    cart = data.cart;
+
+    lines.push(...cart.lines.nodes);
+
+    after = cart.lines.pageInfo.hasNextPage
+      ? cart.lines.pageInfo.endCursor
+      : null;
+
+  } while (after);
+
+  cart.lines.nodes = lines;
+
+  return cart;
+
+}
+
+
+// Valida os produtos recebidos do frontend.
+
+function validateCartLines(lines) {
+
+  if (
+    !Array.isArray(lines) ||
+    lines.length === 0 ||
+    lines.length > 250
+  ) {
+
+    throw new Error('Seleção inválida.');
+
+  }
+
+  return lines.map(line => {
+
+    if (
+      typeof line?.merchandiseId !== 'string' ||
+      !/^gid:\/\/shopify\/ProductVariant\/\d+$/
+        .test(line.merchandiseId) ||
+      !Number.isSafeInteger(line.quantity) ||
+      line.quantity <= 0 ||
+      line.quantity > 2147483647
+    ) {
+
+      throw new Error('Produto inválido.');
+
+    }
+
+    const attributes =
+      Array.isArray(line.attributes)
+        ? line.attributes
+        : [];
+
+    return {
+
+      merchandiseId: line.merchandiseId,
+      quantity: line.quantity,
+
+      attributes: attributes
+        .filter(attribute =>
+          ['_beup_group', '_beup_name']
+            .includes(attribute?.key) &&
+          typeof attribute.value === 'string'
+        )
+        .slice(0, 2)
+        .map(attribute => ({
+          key: attribute.key,
+          value: attribute.value.slice(0, 150)
+        }))
+
+    };
+
+  });
+
+}
+
+
+// ==========================================
+// ENDPOINT DO CARRINHO
+// ==========================================
+
+export async function cartHandler(req, res) {
+
+  headers(res);
+
+  if (req.method !== 'POST') {
+
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+
+  }
+
+  try {
+
+    const c = config();
+
+    if (req.headers.origin !== c.origin) {
+
+      return json(res, 403, {
+        error: 'Origem não autorizada.'
+      });
+
+    }
+
+    if (
+      !req.headers['content-type']
+        ?.startsWith('application/json')
+    ) {
+
+      return json(res, 415, {
+        error: 'Formato inválido.'
+      });
+
+    }
+
+    const body = typeof req.body === 'string'
+      ? JSON.parse(req.body)
+      : req.body;
+
+    if (
+      !['read', 'add', 'remove', 'checkout']
+        .includes(body?.action)
+    ) {
+
+      return json(res, 400, {
+        error: 'Operação inválida.'
+      });
+
+    }
+
+    const customerSession = await readSession(
+      req,
+      SESSION
+    );
+
+    // Identificação interna da sessão.
+    // O token nunca é devolvido ao frontend.
+
+    const currentOwner = customerSession?.token
+      ? createHash('sha256')
+          .update(customerSession.token)
+          .digest('hex')
+      : 'guest';
+
+    let savedCart = await readSession(req, CART);
+
+    // Impede reutilizar um carrinho vinculado
+    // ao checkout de outra sessão.
+
+    if (
+      savedCart?.owner &&
+      savedCart.owner !== currentOwner
+    ) {
+
+      savedCart = null;
+
+      res.setHeader(
+        'Set-Cookie',
+        clearCookie(CART)
+      );
+
+      if (body.action !== 'read') {
+
+        return json(res, 409, {
+          error: 'A sessão mudou. Atualize a página.'
+        });
+
+      }
+
+    }
+
+    const cartId = savedCart?.id || null;
+
+    // CONSULTAR
+
+    if (body.action === 'read') {
+
+      const cart = await readServerCart(
+        req,
+        cartId
+      );
+
+      if (!cart) {
+
+        res.setHeader(
+          'Set-Cookie',
+          clearCookie(CART)
+        );
+
+      }
+
+      return json(res, 200, { cart });
+
+    }
+
+    // ADICIONAR PRODUTOS
+
+    if (body.action === 'add') {
+
+      const lines = validateCartLines(
+        body.lines
+      );
+
+      let result;
+
+      if (!cartId) {
+
+        const data = await storefrontServerRequest(
+          req,
+          `
+            mutation CreateBeupCart(
+              $input: CartInput!
+            ) {
+              cartCreate(input: $input) {
+
+                cart { id }
+
+                userErrors { message }
+                warnings { message }
+
+              }
+            }
+          `,
+          {
+            input: {
+
+              buyerIdentity: {
+                countryCode: 'BR'
+              },
+
+              lines
+
+            }
+          }
+        );
+
+        result = data.cartCreate;
+
+      } else {
+
+        const data = await storefrontServerRequest(
+          req,
+          `
+            mutation AddBeupLines(
+              $id: ID!,
+              $lines: [CartLineInput!]!
+            ) {
+
+              cartLinesAdd(
+                cartId: $id,
+                lines: $lines
+              ) {
+
+                cart { id }
+
+                userErrors { message }
+                warnings { message }
+
+              }
+
+            }
+          `,
+          { id: cartId, lines }
+        );
+
+        result = data.cartLinesAdd;
+
+      }
+
+      if (!result?.cart?.id) {
+        throw new Error('Carrinho não atualizado.');
+      }
+
+      await storeCartCookie(
+        res,
+        result.cart.id,
+        savedCart?.owner || null
+      );
+
+      const cart = await readServerCart(
+        req,
+        result.cart.id
+      );
+
+      if (!cart) {
+        throw new Error('Carrinho indisponível.');
+      }
+
+      return json(res, 200, {
+
+        cart,
+
+        adjusted: Boolean(
+          result.userErrors?.length ||
+          result.warnings?.length
+        )
+
+      });
+
+    }
+
+    // REMOVER PRODUTOS
+
+    if (body.action === 'remove') {
+
+      const lineIds = body.lineIds;
+
+      if (
+        !cartId ||
+        !Array.isArray(lineIds) ||
+        !lineIds.length ||
+        lineIds.length > 250 ||
+        lineIds.some(id =>
+          typeof id !== 'string' ||
+          !id.startsWith('gid://shopify/CartLine/') ||
+          id.length > 1000
+        )
+      ) {
+
+        return json(res, 400, {
+          error: 'Itens inválidos.'
+        });
+
+      }
+
+      const currentCart = await readServerCart(
+        req,
+        cartId
+      );
+
+      const allowedIds = new Set(
+        currentCart?.lines.nodes.map(line => line.id)
+        || []
+      );
+
+      if (lineIds.some(id => !allowedIds.has(id))) {
+
+        return json(res, 400, {
+          error: 'Item não encontrado no carrinho.'
+        });
+
+      }
+
+      const data = await storefrontServerRequest(
+        req,
+        `
+          mutation RemoveBeupLines(
+            $id: ID!,
+            $lines: [ID!]!
+          ) {
+
+            cartLinesRemove(
+              cartId: $id,
+              lineIds: $lines
+            ) {
+
+              cart { id }
+
+              userErrors { message }
+              warnings { message }
+
+            }
+
+          }
+        `,
+        {
+          id: cartId,
+          lines: lineIds
+        }
+      );
+
+      const result = data.cartLinesRemove;
+
+      if (!result?.cart?.id) {
+        throw new Error('Remoção não confirmada.');
+      }
+
+      await storeCartCookie(
+        res,
+        result.cart.id,
+        savedCart?.owner || null
+      );
+
+      const cart = await readServerCart(
+        req,
+        result.cart.id
+      );
+
+      if (!cart) {
+        throw new Error('Carrinho indisponível.');
+      }
+
+      return json(res, 200, {
+
+        cart,
+
+        adjusted: Boolean(
+          result.userErrors?.length ||
+          result.warnings?.length
+        )
+
+      });
+
+    }
+
+    // CHECKOUT
+
+    if (!cartId) {
+
+      return json(res, 400, {
+        error: 'Seu carrinho está vazio.'
+      });
+
+    }
+
+    let checkoutCartId = cartId;
+
+    // Protege o carrinho antes de vincular
+    // qualquer identidade pessoal.
+
+    await storeCartCookie(
+      res,
+      cartId,
+      currentOwner
+    );
+
+    if (customerSession?.token) {
+
+      // Cliente autenticado: vincula sua conta
+      // diretamente pelo backend.
+
+      const data = await storefrontServerRequest(
+        req,
+        `
+          mutation IdentifyBeupBuyer(
+            $id: ID!,
+            $identity: CartBuyerIdentityInput!
+          ) {
+
+            cartBuyerIdentityUpdate(
+              cartId: $id,
+              buyerIdentity: $identity
+            ) {
+
+              cart {
+
+                id
+
+                buyerIdentity {
+                  customer {
+                    id
+                  }
+                }
+
+              }
+
+              userErrors { message }
+              warnings { message }
+
+            }
+
+          }
+        `,
+        {
+          id: cartId,
+
+          identity: {
+
+            countryCode: 'BR',
+
+            customerAccessToken:
+              customerSession.token
+
+          }
+
+        }
+      );
+
+      const result = data.cartBuyerIdentityUpdate;
+
+      if (
+        result?.userErrors?.length ||
+        !result?.cart?.id ||
+        !result.cart.buyerIdentity?.customer?.id
+      ) {
+
+        return json(res, 409, {
+          error:
+            'Não foi possível vincular sua conta. Entre novamente.'
+        });
+
+      }
+
+      checkoutCartId = result.cart.id;
+
+      await storeCartCookie(
+        res,
+        checkoutCartId,
+        currentOwner
+      );
+
+    }
+
+    // Consulta o link somente quando o cliente
+    // estiver pronto para finalizar a compra.
+
+    const data = await storefrontServerRequest(
+      req,
+      `
+        query BeupCheckout($id: ID!) {
+
+          cart(id: $id) {
+            checkoutUrl
+            totalQuantity
+          }
+
+        }
+      `,
+      { id: checkoutCartId }
+    );
+
+    if (
+      !data.cart?.checkoutUrl ||
+      !data.cart.totalQuantity
+    ) {
+
+      return json(res, 400, {
+        error: 'Checkout indisponível ou carrinho vazio.'
+      });
+
+    }
+
+    const checkoutUrl = new URL(
+      data.cart.checkoutUrl
+    );
+
+    if (checkoutUrl.protocol !== 'https:') {
+      throw new Error('Checkout inválido.');
+    }
+
+    return json(res, 200, {
+      checkoutUrl: checkoutUrl.toString()
+    });
+
+  } catch (error) {
+
+    console.error(
+      'BEUP: operação do carrinho não confirmada.'
+    );
+
+    return json(res, 502, {
+      error: 'Não foi possível atualizar o carrinho.'
+    });
+
+  }
 
 }

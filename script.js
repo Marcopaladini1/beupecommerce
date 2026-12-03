@@ -1229,9 +1229,13 @@ async function runCartOperation(operation) {
     cartReady = false;
 
     toast(
-      'Não foi possível confirmar a atualização. ' +
+  error.name === 'BeupCartError'
+
+    ? error.message + ' Atualize a página.'
+
+    : 'Não foi possível confirmar a atualização. ' +
       'Atualize a página e confira o carrinho.'
-    );
+);
 
     console.error('Falha na sincronização do carrinho.');
 
@@ -1882,7 +1886,22 @@ loginButton.addEventListener('click', () => {
 
 window.addEventListener(
   'pageshow',
-  syncCustomerHeader
+  event => {
+
+    // Evita recuperar uma versão antiga
+    // da página e do carrinho pelo botão Voltar.
+
+    if (event.persisted) {
+
+      window.location.reload();
+
+      return;
+
+    }
+
+    syncCustomerHeader();
+
+  }
 );
 
 
