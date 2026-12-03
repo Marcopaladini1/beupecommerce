@@ -1290,13 +1290,33 @@ async function storefrontServerRequest(
   const c = config();
 
   const privateToken =
-    process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN;
+  process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN?.trim();
+
+console.log(
+  'BEUP CART: Token privado configurado:',
+  Boolean(privateToken)
+);
 
   if (!privateToken?.trim()) {
 
-  console.error(
-    'BEUP CART: Token privado não configurado na Vercel.'
-  );
+  const knownErrors = [
+  'Token Storefront não configurado.',
+  'Storefront API indisponível.',
+  'Consulta Storefront inválida.',
+  'Carrinho não atualizado.',
+  'Carrinho indisponível.',
+  'Produto inválido.',
+  'Seleção inválida.',
+  'Cookie excede o tamanho permitido.',
+  'Variáveis de ambiente inválidas.'
+];
+
+console.error(
+  'BEUP CART: Falha:',
+  knownErrors.includes(error.message)
+    ? error.message
+    : error.name
+);
 
   throw new Error('Token Storefront não configurado.');
 
