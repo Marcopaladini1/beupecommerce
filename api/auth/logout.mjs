@@ -1,0 +1,1 @@
+export { logout as default } from './_shared.mjs';

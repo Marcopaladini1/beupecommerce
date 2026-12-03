@@ -1800,9 +1800,12 @@ function closeOverlays() {
   // Carrinho no desktop
 $('#open-cart').addEventListener('click', () => openOverlay(drawer));
 
-// Login no mobile
+// Login integrado à Shopify
+
 $('#open-login').addEventListener('click', () => {
-  toast('Área de login em breve.');
+
+  window.location.assign('/api/auth/login');
+
 });
 
 // Carrinho no menu flutuante mobile

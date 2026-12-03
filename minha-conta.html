@@ -1,0 +1,203 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+
+  <meta charset="UTF-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <meta name="robots" content="noindex">
+
+  <title>Minha conta | BE.UP</title>
+
+  <style>
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #F5F5F7;
+      color: #252525;
+      font-family: Inter, Arial, sans-serif;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    header {
+      padding: 24px;
+      background: #6C2B99;
+      text-align: center;
+    }
+
+    header img {
+      width: 110px;
+      height: auto;
+    }
+
+    main {
+      max-width: 680px;
+      margin: 60px auto;
+      padding: 0 20px;
+    }
+
+    .account-card {
+      padding: clamp(24px, 5vw, 48px);
+      background: #FFFFFF;
+      border: 1px solid #E9E4ED;
+      border-radius: 24px;
+    }
+
+    .account-tag {
+      color: #6C2B99;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .12em;
+    }
+
+    h1 {
+      font-size: clamp(28px, 5vw, 40px);
+      letter-spacing: -.04em;
+    }
+
+    p {
+      color: #737373;
+      line-height: 1.6;
+    }
+
+    .account-data {
+      margin: 24px 0;
+      padding: 20px;
+      background: #F6F1F9;
+      border-radius: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .account-data small {
+      color: #737373;
+    }
+
+    .account-data strong {
+      display: block;
+      margin-top: 6px;
+    }
+
+    .account-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    button,
+    .account-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 12px 22px;
+      background: #6C2B99;
+      border: 0;
+      border-radius: 12px;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .account-logout {
+      color: #6C2B99;
+      background: #F0E7F6;
+    }
+
+  </style>
+
+</head>
+
+<body>
+
+  <header>
+
+    <a href="/" aria-label="Voltar à BE.UP">
+
+      <img src="assets/logo beup branca.png"
+           alt="BE.UP">
+
+    </a>
+
+  </header>
+
+  <main>
+
+    <section class="account-card">
+
+      <span class="account-tag">
+        MINHA CONTA
+      </span>
+
+      <h1 id="account-title">
+        Carregando sua conta...
+      </h1>
+
+      <p id="account-status"
+         role="status"
+         aria-live="polite">
+        Estamos consultando suas informações.
+      </p>
+
+      <div id="account-profile" hidden>
+
+        <div class="account-data">
+
+          <small>Seu e-mail</small>
+
+          <strong id="account-email"></strong>
+
+        </div>
+
+      </div>
+
+      <div class="account-actions">
+
+        <a class="account-button"
+           href="/">
+          Voltar para loja →
+        </a>
+
+        <a class="account-button"
+           id="account-login"
+           href="/api/auth/login"
+           hidden>
+          Entrar na minha conta
+        </a>
+
+        <form id="account-logout"
+              method="post"
+              action="/api/auth/logout"
+              hidden>
+
+          <button class="account-logout"
+                  type="submit">
+            Sair da conta
+          </button>
+
+        </form>
+
+      </div>
+
+    </section>
+
+  </main>
+
+  <script src="account.js" defer></script>
+
+</body>
+
+</html>

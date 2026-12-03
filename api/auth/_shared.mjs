@@ -1,0 +1,587 @@
+
+import { randomBytes } from 'node:crypto';
+
+import {
+  EncryptJWT,
+  jwtDecrypt,
+  jwtVerify,
+  createRemoteJWKSet
+} from 'jose';
+
+const FLOW = '__Host-beup-oauth';
+const SESSION = '__Host-beup-session';
+const ID_TOKEN = '__Host-beup-identity';
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function config() {
+  const clientId = process.env.SHOPIFY_CUSTOMER_CLIENT_ID;
+  const clientSecret = process.env.SHOPIFY_CUSTOMER_CLIENT_SECRET;
+  const domain = process.env.SHOPIFY_STORE_DOMAIN;
+  const site = process.env.SITE_URL;
+  const secret = process.env.SESSION_SECRET;
+
+  if (
+    !clientId ||
+    !clientSecret ||
+    !domain ||
+    !site ||
+    !secret ||
+    !/^[a-f0-9]{64}$/i.test(secret)
+  ) {
+    throw new Error('Variáveis de ambiente inválidas.');
+  }
+
+  const origin = new URL(site).origin;
+
+  if (!origin.startsWith('https://')) {
+    throw new Error('SITE_URL precisa utilizar HTTPS.');
+  }
+
+  if (!/^[a-z0-9-]+\.myshopify\.com$/i.test(domain)) {
+    throw new Error('Domínio Shopify inválido.');
+  }
+
+  return {
+    clientId,
+    clientSecret,
+    domain,
+    origin,
+    callback: origin + '/api/auth/callback',
+    logout: origin + '/',
+    key: Buffer.from(secret, 'hex')
+  };
+}
+
+async function discover() {
+  const { domain } = config();
+
+  const response = await fetch(
+    `https://${domain}/.well-known/openid-configuration`,
+    { cache: 'no-store' }
+  );
+
+  if (!response.ok) {
+    throw new Error('Falha na descoberta OAuth.');
+  }
+
+  return response.json();
+}
+
+function headers(res) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
+function redirect(res, location) {
+  res.statusCode = 303;
+  res.setHeader('Location', location);
+  res.end();
+}
+
+function json(res, status, data) {
+  res.statusCode = status;
+  res.setHeader(
+    'Content-Type',
+    'application/json; charset=utf-8'
+  );
+  res.end(JSON.stringify(data));
+}
+
+function cookie(name, value, age) {
+  if (value.length > 3800) {
+    throw new Error('Cookie excede o tamanho permitido.');
+  }
+
+  return `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function clearCookie(name) {
+  return cookie(name, '', 0);
+}
+
+function readCookie(req, name) {
+  const cookies = (req.headers.cookie || '').split(';');
+
+  const match = cookies
+    .map(value => value.trim())
+    .find(value => value.startsWith(name + '='));
+
+  return match
+    ? match.slice(name.length + 1)
+    : null;
+}
+
+async function seal(name, data, age) {
+  return new EncryptJWT({ data })
+    .setProtectedHeader({
+      alg: 'dir',
+      enc: 'A256GCM'
+    })
+    .setAudience(name)
+    .setIssuedAt()
+    .setExpirationTime(now() + age)
+    .encrypt(config().key);
+}
+
+async function readSession(req, name) {
+  const value = readCookie(req, name);
+
+  if (!value) return null;
+
+  try {
+    const { payload } = await jwtDecrypt(
+      value,
+      config().key,
+      {
+        audience: name,
+        keyManagementAlgorithms: ['dir'],
+        contentEncryptionAlgorithms: ['A256GCM'],
+        requiredClaims: ['exp', 'aud']
+      }
+    );
+
+    return payload.data;
+
+  } catch {
+    return null;
+  }
+}
+
+// ==========================================
+// LOGIN
+// ==========================================
+
+export async function login(req, res) {
+  headers(res);
+
+  if (req.method !== 'GET') {
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+  }
+
+  try {
+    const c = config();
+
+    const existing = await readSession(req, SESSION);
+
+    if (existing?.token) {
+      return redirect(
+        res,
+        c.origin + '/minha-conta.html'
+      );
+    }
+
+    const discovery = await discover();
+
+    const state = randomBytes(32).toString('hex');
+    const nonce = randomBytes(32).toString('hex');
+
+    const flow = await seal(
+      FLOW,
+      { state, nonce },
+      600
+    );
+
+    const url = new URL(
+      discovery.authorization_endpoint
+    );
+
+    url.searchParams.set(
+      'client_id',
+      c.clientId
+    );
+
+    url.searchParams.set(
+      'scope',
+      'openid email customer-account-api:full'
+    );
+
+    url.searchParams.set(
+      'response_type',
+      'code'
+    );
+
+    url.searchParams.set(
+      'redirect_uri',
+      c.callback
+    );
+
+    url.searchParams.set('state', state);
+    url.searchParams.set('nonce', nonce);
+    url.searchParams.set('locale', 'pt-BR');
+    url.searchParams.set('region_country', 'BR');
+
+    res.setHeader(
+      'Set-Cookie',
+      cookie(FLOW, flow, 600)
+    );
+
+    return redirect(res, url.toString());
+
+  } catch (error) {
+
+    console.error('BEUP: falha ao iniciar login.');
+
+    return json(res, 500, {
+      error: 'Não foi possível iniciar o login.'
+    });
+  }
+}
+
+// ==========================================
+// CALLBACK DA SHOPIFY
+// ==========================================
+
+export async function callback(req, res) {
+  headers(res);
+
+  if (req.method !== 'GET') {
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+  }
+
+  try {
+    const c = config();
+
+    const url = new URL(req.url, c.origin);
+
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
+
+    const flow = await readSession(req, FLOW);
+
+    // Impede reutilização normal da sessão OAuth.
+    res.setHeader(
+      'Set-Cookie',
+      clearCookie(FLOW)
+    );
+
+    if (
+      !code ||
+      !state ||
+      !flow ||
+      state !== flow.state
+    ) {
+      throw new Error('Autorização inválida.');
+    }
+
+    const discovery = await discover();
+
+    const credentials = Buffer.from(
+      `${c.clientId}:${c.clientSecret}`
+    ).toString('base64');
+
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: c.clientId,
+      redirect_uri: c.callback,
+      code
+    });
+
+    const response = await fetch(
+      discovery.token_endpoint,
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'Content-Type':
+            'application/x-www-form-urlencoded',
+
+          Authorization:
+            `Basic ${credentials}`,
+
+          'User-Agent': 'BEUP-Customer-Account'
+        },
+        body
+      }
+    );
+
+    if (!response.ok) {
+      console.error(
+        'BEUP: troca de token retornou',
+        response.status
+      );
+
+      throw new Error('Token indisponível.');
+    }
+
+    const tokens = await response.json();
+
+    if (!tokens.access_token || !tokens.id_token) {
+      throw new Error('Resposta OAuth incompleta.');
+    }
+
+    // Valida assinatura, emissor e destinatário
+    // do token de identidade.
+
+    const jwks = createRemoteJWKSet(
+      new URL(discovery.jwks_uri)
+    );
+
+    const { payload } = await jwtVerify(
+      tokens.id_token,
+      jwks,
+      {
+        issuer: discovery.issuer,
+        audience: c.clientId,
+        requiredClaims: [
+          'exp',
+          'iat',
+          'sub',
+          'nonce'
+        ]
+      }
+    );
+
+    if (payload.nonce !== flow.nonce) {
+      throw new Error('Nonce inválido.');
+    }
+
+    if (
+      (payload.azp &&
+        payload.azp !== c.clientId) ||
+      (Array.isArray(payload.aud) &&
+        payload.aud.length > 1 &&
+        payload.azp !== c.clientId)
+    ) {
+      throw new Error('Cliente inválido.');
+    }
+
+    // Sessão inicial: até uma hora,
+    // respeitando a validade do access token.
+
+    const age = Math.min(
+      3600,
+      Math.floor(Number(tokens.expires_in))
+    );
+
+    if (!Number.isFinite(age) || age <= 0) {
+      throw new Error('Validade do token inválida.');
+    }
+
+    const session = await seal(
+      SESSION,
+      {
+        token: tokens.access_token
+      },
+      age
+    );
+
+    const identity = await seal(
+      ID_TOKEN,
+      {
+        token: tokens.id_token
+      },
+      age
+    );
+
+    res.setHeader('Set-Cookie', [
+      clearCookie(FLOW),
+      cookie(SESSION, session, age),
+      cookie(ID_TOKEN, identity, age)
+    ]);
+
+    return redirect(
+      res,
+      c.origin + '/minha-conta.html'
+    );
+
+  } catch (error) {
+
+    console.error(
+      'BEUP: callback de autenticação falhou.',
+      error.name
+    );
+
+    res.setHeader(
+      'Set-Cookie',
+      clearCookie(FLOW)
+    );
+
+    return redirect(
+      res,
+      '/minha-conta.html?login=erro'
+    );
+  }
+}
+
+// ==========================================
+// CONSULTA DO CLIENTE AUTENTICADO
+// ==========================================
+
+export async function session(req, res) {
+  headers(res);
+
+  if (req.method !== 'GET') {
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+  }
+
+  try {
+    const authenticated = await readSession(
+      req,
+      SESSION
+    );
+
+    if (!authenticated?.token) {
+      return json(res, 401, {
+        authenticated: false
+      });
+    }
+
+    const { domain } = config();
+
+    const discoveryResponse = await fetch(
+      `https://${domain}/.well-known/customer-account-api`,
+      { cache: 'no-store' }
+    );
+
+    if (!discoveryResponse.ok) {
+      throw new Error('API indisponível.');
+    }
+
+    const discovery = await discoveryResponse.json();
+
+    const response = await fetch(
+      discovery.graphql_api,
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authenticated.token
+        },
+        body: JSON.stringify({
+          query: `
+            query CustomerProfile {
+              customer {
+                firstName
+                lastName
+                emailAddress {
+                  emailAddress
+                }
+              }
+            }
+          `
+        })
+      }
+    );
+
+    if (response.status === 401) {
+
+      res.setHeader(
+        'Set-Cookie',
+        clearCookie(SESSION)
+      );
+
+      return json(res, 401, {
+        authenticated: false
+      });
+    }
+
+    if (!response.ok) {
+      throw new Error('Consulta indisponível.');
+    }
+
+    const result = await response.json();
+
+    if (
+      result.errors?.length ||
+      !result.data?.customer
+    ) {
+      throw new Error('Perfil indisponível.');
+    }
+
+    const customer = result.data.customer;
+
+    return json(res, 200, {
+      authenticated: true,
+      customer: {
+        firstName: customer.firstName,
+        lastName: customer.lastName,
+        email: customer.emailAddress?.emailAddress
+      }
+    });
+
+  } catch (error) {
+
+    console.error('BEUP: falha na consulta do perfil.');
+
+    return json(res, 502, {
+      error: 'Não foi possível consultar a conta.'
+    });
+  }
+}
+
+// ==========================================
+// LOGOUT
+// ==========================================
+
+export async function logout(req, res) {
+  headers(res);
+
+  if (req.method !== 'POST') {
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+  }
+
+  try {
+    const c = config();
+
+    if (req.headers.origin !== c.origin) {
+      return json(res, 403, {
+        error: 'Origem não autorizada.'
+      });
+    }
+
+    const identity = await readSession(
+      req,
+      ID_TOKEN
+    );
+
+    let destination = c.logout;
+
+    if (identity?.token) {
+
+      const discovery = await discover();
+
+      const url = new URL(
+        discovery.end_session_endpoint
+      );
+
+      url.searchParams.set(
+        'id_token_hint',
+        identity.token
+      );
+
+      url.searchParams.set(
+        'post_logout_redirect_uri',
+        c.logout
+      );
+
+      destination = url.toString();
+    }
+
+    res.setHeader('Set-Cookie', [
+      clearCookie(FLOW),
+      clearCookie(SESSION),
+      clearCookie(ID_TOKEN)
+    ]);
+
+    return redirect(res, destination);
+
+  } catch (error) {
+
+    console.error('BEUP: falha no logout.');
+
+    return json(res, 502, {
+      error: 'Não foi possível encerrar a sessão. Tente novamente.'
+    });
+  }
+}
