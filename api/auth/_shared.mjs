@@ -19,6 +19,11 @@ const ID_TOKEN = '__Host-beup-identity';
 
 const CART = '__Host-beup-cart';
 const CART_AGE = 60 * 60 * 24 * 7;
+const SESSION_AGE = 60 * 60 * 24 * 7;
+const SESSION_RECORD = 'beup-server-session-v1';
+const REFRESH_LOCK_MS = 45000;
+const REFRESH_WAIT_MS = 10000;
+const REFRESH_MARGIN = 60;
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -66,7 +71,7 @@ async function discover() {
 
   const response = await fetch(
     `https://${domain}/.well-known/openid-configuration`,
-    { cache: 'no-store' }
+    { cache: 'no-store', signal: AbortSignal.timeout(5000) }
   );
 
   if (!response.ok) {
@@ -158,6 +163,253 @@ async function readSession(req, name) {
 }
 
 // ==========================================
+// SESSÕES NO REDIS — BE.UP
+// ==========================================
+
+function redisConfig() {
+  const url = process.env.BEUP_REDIS_KV_REST_API_URL;
+  const token = process.env.BEUP_REDIS_KV_REST_API_TOKEN;
+
+  if (!url || !token) {
+    throw new Error('Redis não configurado.');
+  }
+
+  const endpoint = new URL(url);
+  if (endpoint.protocol !== 'https:' || endpoint.username ||
+      endpoint.password || endpoint.search || endpoint.hash) {
+    throw new Error('Endpoint Redis inválido.');
+  }
+  return { url: endpoint.toString(), token };
+}
+
+async function redisCommand(...command) {
+  const { url, token } = redisConfig();
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(5000),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(command)
+  });
+  if (!response.ok) throw new Error('Redis indisponível.');
+  const result = await response.json();
+  if (result.error || !Object.hasOwn(result, 'result')) {
+    throw new Error('Operação Redis não confirmada.');
+  }
+  return result.result;
+}
+
+function sessionKey(sid) {
+  const namespace = createHash('sha256')
+    .update(config().origin).digest('hex').slice(0, 24);
+  return `beup:${namespace}:session:{${sid}}`;
+}
+
+async function sessionId(req) {
+  const pointer = await readSession(req, SESSION);
+  return typeof pointer?.sid === 'string' && /^[a-f0-9]{64}$/.test(pointer.sid)
+    ? pointer.sid : null;
+}
+
+async function decodeRecord(raw) {
+  if (raw === null) return null;
+  if (typeof raw !== 'string') throw new Error('Sessão Redis inválida.');
+  try {
+    const { payload } = await jwtDecrypt(raw, config().key, {
+      audience: SESSION_RECORD,
+      keyManagementAlgorithms: ['dir'],
+      contentEncryptionAlgorithms: ['A256GCM'],
+      requiredClaims: ['exp', 'aud']
+    });
+    const data = payload.data;
+    if (!data || typeof data.token !== 'string' || !data.token ||
+        !Number.isSafeInteger(data.expiresAt) ||
+        !Number.isSafeInteger(data.deadline) || data.deadline <= now()) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function tokenLifetime(tokens) {
+  const seconds = Math.floor(Number(tokens.expires_in));
+  if (!Number.isSafeInteger(seconds) || seconds <= 0 ||
+      typeof tokens.access_token !== 'string' || !tokens.access_token) {
+    throw new Error('Resposta OAuth inválida.');
+  }
+  return seconds;
+}
+
+async function createServerSession(tokens) {
+  const lifetime = tokenLifetime(tokens);
+  const refreshToken = typeof tokens.refresh_token === 'string' && tokens.refresh_token
+    ? tokens.refresh_token : null;
+  // Sem refresh token, não prometemos sete dias de autenticação.
+  const age = refreshToken ? SESSION_AGE : Math.min(3600, lifetime);
+  const sid = randomBytes(32).toString('hex');
+  const issued = now();
+  const record = {
+    token: tokens.access_token,
+    refreshToken,
+    identityToken: tokens.id_token,
+    expiresAt: issued + lifetime,
+    deadline: issued + age
+  };
+  const pointer = await seal(SESSION, { sid }, age);
+  const encrypted = await seal(SESSION_RECORD, record, age);
+  const result = await redisCommand('SET', sessionKey(sid), encrypted, 'EX', age, 'NX');
+  if (result !== 'OK') throw new Error('Sessão não criada.');
+  return { sid, pointer, age };
+}
+
+// Alterações condicionais: o refresh não pode sobrescrever outra renovação
+// nem recriar uma sessão que tenha sido apagada pelo logout.
+const ACQUIRE_REFRESH = `
+  if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+  if redis.call('SET', KEYS[2], ARGV[2], 'NX', 'PX', ARGV[3]) then return 1 end
+  return 0
+`;
+const UPDATE_REFRESH = `
+  if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
+  if redis.call('GET', KEYS[1]) ~= ARGV[2] then return 0 end
+  redis.call('SET', KEYS[1], ARGV[3], 'KEEPTTL')
+  return 1
+`;
+const RELEASE_REFRESH = `
+  if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+  end
+  return 0
+`;
+const DELETE_IF_CURRENT = `
+  if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+  end
+  return 0
+`;
+const READ_AND_DELETE = `
+  local value = redis.call('GET', KEYS[1])
+  redis.call('DEL', KEYS[1])
+  return value
+`;
+
+async function refreshAccessToken(record) {
+  const c = config();
+  const discovery = await discover();
+  const credentials = Buffer.from(`${c.clientId}:${c.clientSecret}`).toString('base64');
+  const response = await fetch(discovery.token_endpoint, {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Authorization: `Basic ${credentials}`,
+      'User-Agent': 'BEUP-Customer-Account'
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: c.clientId,
+      refresh_token: record.refreshToken
+    })
+  });
+  const tokens = await response.json();
+  if (!response.ok) {
+    if (response.status === 400 && tokens.error === 'invalid_grant') return null;
+    throw new Error('Renovação OAuth indisponível.');
+  }
+  const lifetime = tokenLifetime(tokens);
+  // Mantém o ID token originalmente validado para o logout. Não usamos
+  // um novo ID token não validado como identidade do cliente.
+  return {
+    ...record,
+    token: tokens.access_token,
+    refreshToken: typeof tokens.refresh_token === 'string' && tokens.refresh_token
+      ? tokens.refresh_token : record.refreshToken,
+    expiresAt: now() + lifetime
+  };
+}
+
+async function authenticatedSession(req) {
+  const sid = await sessionId(req);
+  if (!sid) return null;
+  const key = sessionKey(sid);
+  const lock = `${key}:refresh`;
+  const waitUntil = Date.now() + REFRESH_WAIT_MS;
+
+  while (true) {
+    const raw = await redisCommand('GET', key);
+    const record = await decodeRecord(raw);
+    if (!record) return null;
+    const result = { ...record, sid, raw };
+    if (record.expiresAt > now() + REFRESH_MARGIN ||
+        (!record.refreshToken && record.expiresAt > now())) return result;
+    if (!record.refreshToken) {
+      await redisCommand('EVAL', DELETE_IF_CURRENT, 1, key, raw);
+      return null;
+    }
+    const lockToken = randomBytes(32).toString('hex');
+    const acquired = await redisCommand('EVAL', ACQUIRE_REFRESH, 2,
+      key, lock, raw, lockToken, REFRESH_LOCK_MS);
+    if (acquired === 1) {
+      try {
+        let updated;
+        try {
+          updated = await refreshAccessToken(record);
+        } catch (error) {
+          // Falha temporária não encerra uma sessão cujo token ainda funciona.
+          if (record.expiresAt > now() && record.deadline > now() &&
+              await redisCommand('GET', key) === raw) return result;
+          throw error;
+        }
+        if (!updated) {
+          await redisCommand('EVAL', DELETE_IF_CURRENT, 1, key, raw);
+          return null;
+        }
+        const remaining = updated.deadline - now();
+        if (remaining <= 0) return null;
+        const encrypted = await seal(SESSION_RECORD, updated, remaining);
+        const saved = await redisCommand('EVAL', UPDATE_REFRESH, 2,
+          key, lock, lockToken, raw, encrypted);
+        if (saved === 1) return { ...updated, sid, raw: encrypted };
+        // Logout ou outra alteração venceu a corrida: releia o estado.
+      } finally {
+        try {
+          await redisCommand('EVAL', RELEASE_REFRESH, 1, lock, lockToken);
+        } catch {
+          // O lock expira sozinho; não expomos dados sensíveis no log.
+          console.error('BEUP AUTH: lock de renovação não liberado.');
+        }
+      }
+    } else {
+      if (Date.now() >= waitUntil) {
+        throw new Error('Renovação em andamento. Tente novamente.');
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (Date.now() >= waitUntil) {
+      throw new Error('Renovação não confirmada. Tente novamente.');
+    }
+  }
+}
+
+async function rejectSession(res, authenticated) {
+  const deleted = await redisCommand('EVAL', DELETE_IF_CURRENT, 1,
+    sessionKey(authenticated.sid), authenticated.raw);
+  // Não limpar um cookie se outra requisição já tiver renovado a sessão.
+  if (deleted === 1) {
+    res.setHeader('Set-Cookie', [clearCookie(SESSION), clearCookie(ID_TOKEN)]);
+  }
+  return json(res, 401, { authenticated: false });
+}
+
+// ==========================================
 // LOGIN
 // ==========================================
 
@@ -173,7 +425,7 @@ export async function login(req, res) {
   try {
     const c = config();
 
-    const existing = await readSession(req, SESSION);
+    const existing = await authenticatedSession(req);
 
     if (existing?.token) {
       return redirect(
@@ -182,6 +434,7 @@ export async function login(req, res) {
       );
     }
 
+    redisConfig();
     const discovery = await discover();
 
     const state = randomBytes(32).toString('hex');
@@ -369,38 +622,15 @@ console.log(
       throw new Error('Cliente inválido.');
     }
 
-    // Sessão inicial: até uma hora,
-    // respeitando a validade do access token.
-
-    const age = Math.min(
-      3600,
-      Math.floor(Number(tokens.expires_in))
-    );
-
-    if (!Number.isFinite(age) || age <= 0) {
-      throw new Error('Validade do token inválida.');
-    }
-
-    const session = await seal(
-      SESSION,
-      {
-        token: tokens.access_token
-      },
-      age
-    );
-
-    const identity = await seal(
-      ID_TOKEN,
-      {
-        token: tokens.id_token
-      },
-      age
-    );
+    const previousSid = await sessionId(req);
+    // Uma nova autenticação substitui a sessão anterior deste navegador.
+    if (previousSid) await redisCommand('DEL', sessionKey(previousSid));
+    const created = await createServerSession(tokens);
 
     res.setHeader('Set-Cookie', [
       clearCookie(FLOW),
-      cookie(SESSION, session, age),
-      cookie(ID_TOKEN, identity, age)
+      cookie(SESSION, created.pointer, created.age),
+      clearCookie(ID_TOKEN)
     ]);
 
     return redirect(
@@ -441,10 +671,7 @@ export async function session(req, res) {
   }
 
   try {
-    const authenticated = await readSession(
-      req,
-      SESSION
-    );
+    const authenticated = await authenticatedSession(req);
 
     if (!authenticated?.token) {
       return json(res, 401, {
@@ -492,14 +719,7 @@ export async function session(req, res) {
 
     if (response.status === 401) {
 
-      res.setHeader(
-        'Set-Cookie',
-        clearCookie(SESSION)
-      );
-
-      return json(res, 401, {
-        authenticated: false
-      });
+      return await rejectSession(res, authenticated);
     }
 
     if (!response.ok) {
@@ -558,22 +778,27 @@ export async function logout(req, res) {
       });
     }
 
-    res.setHeader('Set-Cookie', [
-  clearCookie(FLOW),
-  clearCookie(SESSION),
-  clearCookie(ID_TOKEN),
-  clearCookie(CART)
-]);
+    const sid = await sessionId(req);
+    let identity = null;
+    if (sid) {
+      const raw = await redisCommand('EVAL', READ_AND_DELETE, 1, sessionKey(sid));
+      const record = await decodeRecord(raw);
+      identity = record?.identityToken ? { token: record.identityToken } : null;
+    } else {
+      // Compatibilidade de logout para cookies anteriores à migração.
+      identity = await readSession(req, ID_TOKEN);
+    }
 
-    const identity = await readSession(
-      req,
-      ID_TOKEN
-    );
+    res.setHeader('Set-Cookie', [
+      clearCookie(FLOW),
+      clearCookie(SESSION),
+      clearCookie(ID_TOKEN),
+      clearCookie(CART)
+    ]);
 
     let destination = c.logout;
 
     if (identity?.token) {
-
       const discovery = await discover();
 
       const url = new URL(
@@ -633,10 +858,7 @@ export async function accountDetails(req, res) {
       });
     }
 
-    const authenticated = await readSession(
-      req,
-      SESSION
-    );
+    const authenticated = await authenticatedSession(req);
 
     if (!authenticated?.token) {
       return json(res, 401, {
@@ -778,7 +1000,7 @@ export async function accountDetails(req, res) {
   return await mutateCustomerAddress(
     res,
     discovery.graphql_api,
-    authenticated.token,
+    authenticated,
     body
   );
 
@@ -864,14 +1086,7 @@ if (body?.action !== 'updateProfile') {
 
     if (response.status === 401) {
 
-      res.setHeader(
-        'Set-Cookie',
-        clearCookie(SESSION)
-      );
-
-      return json(res, 401, {
-        authenticated: false
-      });
+      return await rejectSession(res, authenticated);
     }
 
     if (!response.ok) {
@@ -934,7 +1149,7 @@ if (body?.action !== 'updateProfile') {
 async function mutateCustomerAddress(
   res,
   endpoint,
-  token,
+  authenticated,
   body
 ) {
 
@@ -1206,7 +1421,7 @@ async function mutateCustomerAddress(
 
     headers: {
       'Content-Type': 'application/json',
-      Authorization: token
+      Authorization: authenticated.token
     },
 
     body: JSON.stringify({
@@ -1218,14 +1433,7 @@ async function mutateCustomerAddress(
 
   if (response.status === 401) {
 
-    res.setHeader(
-      'Set-Cookie',
-      clearCookie(SESSION)
-    );
-
-    return json(res, 401, {
-      authenticated: false
-    });
+    return await rejectSession(res, authenticated);
 
   }
 
@@ -1619,17 +1827,14 @@ export async function cartHandler(req, res) {
 
     }
 
-    const customerSession = await readSession(
-      req,
-      SESSION
-    );
+    const customerSession = await authenticatedSession(req);
 
     // Identificação interna da sessão.
     // O token nunca é devolvido ao frontend.
 
     const currentOwner = customerSession?.token
       ? createHash('sha256')
-          .update(customerSession.token)
+          .update(customerSession.sid)
           .digest('hex')
       : 'guest';
 
