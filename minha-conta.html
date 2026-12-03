@@ -11,190 +11,487 @@
 
   <meta name="robots" content="noindex">
 
+  <meta name="theme-color" content="#6C2B99">
+
   <title>Minha conta | BE.UP</title>
 
-  <style>
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      background: #F5F5F7;
-      color: #252525;
-      font-family: Inter, Arial, sans-serif;
-    }
-
-    [hidden] {
-      display: none !important;
-    }
-
-    header {
-      padding: 24px;
-      background: #6C2B99;
-      text-align: center;
-    }
-
-    header img {
-      width: 110px;
-      height: auto;
-    }
-
-    main {
-      max-width: 680px;
-      margin: 60px auto;
-      padding: 0 20px;
-    }
-
-    .account-card {
-      padding: clamp(24px, 5vw, 48px);
-      background: #FFFFFF;
-      border: 1px solid #E9E4ED;
-      border-radius: 24px;
-    }
-
-    .account-tag {
-      color: #6C2B99;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: .12em;
-    }
-
-    h1 {
-      font-size: clamp(28px, 5vw, 40px);
-      letter-spacing: -.04em;
-    }
-
-    p {
-      color: #737373;
-      line-height: 1.6;
-    }
-
-    .account-data {
-      margin: 24px 0;
-      padding: 20px;
-      background: #F6F1F9;
-      border-radius: 14px;
-      overflow-wrap: anywhere;
-    }
-
-    .account-data small {
-      color: #737373;
-    }
-
-    .account-data strong {
-      display: block;
-      margin-top: 6px;
-    }
-
-    .account-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 28px;
-    }
-
-    button,
-    .account-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 46px;
-      padding: 12px 22px;
-      background: #6C2B99;
-      border: 0;
-      border-radius: 12px;
-      color: #FFFFFF;
-      font-size: 14px;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
-    }
-
-    .account-logout {
-      color: #6C2B99;
-      background: #F0E7F6;
-    }
-
-  </style>
+  <link rel="stylesheet" href="account.css">
 
 </head>
 
 <body>
 
-  <header>
+  <!-- HEADER -->
 
-    <a href="/" aria-label="Voltar à BE.UP">
+  <header class="account-header">
 
-      <img src="assets/logo beup branca.png"
-           alt="BE.UP">
+    <div class="account-header-inner">
 
-    </a>
+      <a href="/" aria-label="Voltar à BE.UP">
+
+        <img src="assets/logo beup branca.png"
+             alt="BE.UP">
+
+      </a>
+
+      <a class="back-store" href="/">
+        Voltar à loja <span aria-hidden="true">↗</span>
+      </a>
+
+    </div>
 
   </header>
 
-  <main>
+  <main class="account-main">
 
-    <section class="account-card">
+    <!-- BOAS-VINDAS -->
 
-      <span class="account-tag">
-        MINHA CONTA
+    <section class="account-intro">
+
+      <span class="account-kicker">
+        SEU ESPAÇO BE.UP
       </span>
 
       <h1 id="account-title">
         Carregando sua conta...
       </h1>
 
-      <p id="account-status"
-         role="status"
-         aria-live="polite">
+      <p id="account-status" role="status">
         Estamos consultando suas informações.
       </p>
 
-      <div id="account-profile" hidden>
+      <a id="account-login"
+         class="account-button"
+         href="/api/auth/login"
+         hidden>
+        Entrar na minha conta →
+      </a>
 
-        <div class="account-data">
+    </section>
 
-          <small>Seu e-mail</small>
+    <!-- ÁREA AUTENTICADA -->
 
-          <strong id="account-email"></strong>
+    <div id="account-dashboard" hidden>
+
+      <div class="account-layout">
+
+        <!-- MENU -->
+
+        <aside class="account-sidebar">
+
+          <div class="account-user">
+
+            <div class="account-avatar"
+                 id="account-avatar"
+                 aria-hidden="true">
+              B
+            </div>
+
+            <div class="account-user-info">
+
+              <strong id="account-name">
+                Minha conta
+              </strong>
+
+              <small id="account-email"></small>
+
+            </div>
+
+          </div>
+
+          <nav class="account-nav"
+               aria-label="Menu da minha conta">
+
+            <button type="button"
+                    data-view="overview"
+                    aria-pressed="true">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="2"/>
+                <rect x="14" y="3" width="7" height="7" rx="2"/>
+                <rect x="3" y="14" width="7" height="7" rx="2"/>
+                <rect x="14" y="14" width="7" height="7" rx="2"/>
+              </svg>
+
+              Visão geral
+
+            </button>
+
+            <button type="button"
+                    data-view="orders"
+                    aria-pressed="false">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="3"/>
+                <path d="M3 10h18M9 14h6"/>
+              </svg>
+
+              Meus pedidos
+
+            </button>
+
+            <button type="button"
+                    data-view="deliveries"
+                    aria-pressed="false">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <path d="M2 5h13v12H2zM15 9h4l3 4v4h-7"/>
+                <circle cx="6" cy="18" r="2"/>
+                <circle cx="18" cy="18" r="2"/>
+              </svg>
+
+              Minhas entregas
+
+            </button>
+
+            <button type="button"
+                    data-view="addresses"
+                    aria-pressed="false">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 0 1 16 0Z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+
+              Meus endereços
+
+            </button>
+
+            <button type="button"
+                    data-view="profile"
+                    aria-pressed="false">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <circle cx="12" cy="8" r="4"/>
+                <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+              </svg>
+
+              Meus dados
+
+            </button>
+
+          </nav>
+
+          <form id="account-logout"
+                method="post"
+                action="/api/auth/logout">
+
+            <button type="submit"
+                    class="account-logout">
+
+              <svg viewBox="0 0 24 24"
+                   aria-hidden="true">
+                <path d="M10 17l5-5-5-5M15 12H3M14 3h7v18h-7"/>
+              </svg>
+
+              Sair da conta
+
+            </button>
+
+          </form>
+
+        </aside>
+
+        <!-- CONTEÚDO -->
+
+        <div class="account-content">
+
+          <!-- VISÃO GERAL -->
+
+          <section data-panel="overview">
+
+            <div class="account-section-heading">
+              <h2>Minha conta</h2>
+              <p>Tudo o que você precisa, em um só lugar.</p>
+            </div>
+
+            <div class="account-shortcuts">
+
+              <button class="shortcut"
+                      type="button"
+                      data-go="orders">
+
+                <span class="shortcut-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="16" rx="3"/>
+                    <path d="M3 10h18M9 14h6"/>
+                  </svg>
+                </span>
+
+                <strong>Meus pedidos</strong>
+                <small>Seu histórico de compras</small>
+                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+
+              </button>
+
+              <button class="shortcut"
+                      type="button"
+                      data-go="deliveries">
+
+                <span class="shortcut-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M2 5h13v12H2zM15 9h4l3 4v4h-7"/>
+                    <circle cx="6" cy="18" r="2"/>
+                    <circle cx="18" cy="18" r="2"/>
+                  </svg>
+                </span>
+
+                <strong>Minhas entregas</strong>
+                <small>Acompanhe seus pedidos</small>
+                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+
+              </button>
+
+              <button class="shortcut"
+                      type="button"
+                      data-go="addresses">
+
+                <span class="shortcut-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 0 1 16 0Z"/>
+                    <circle cx="12" cy="10" r="3"/>
+                  </svg>
+                </span>
+
+                <strong>Meus endereços</strong>
+                <small>Consulte seus endereços</small>
+                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+
+              </button>
+
+              <button class="shortcut"
+                      type="button"
+                      data-go="profile">
+
+                <span class="shortcut-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="8" r="4"/>
+                    <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+                  </svg>
+                </span>
+
+                <strong>Meus dados</strong>
+                <small>Edite seu perfil</small>
+                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+
+              </button>
+
+            </div>
+
+            <div class="account-card">
+
+              <div class="card-heading">
+
+                <h3>Último pedido</h3>
+
+                <button type="button"
+                        class="text-button"
+                        data-go="orders">
+                  Ver todos ↗
+                </button>
+
+              </div>
+
+              <div id="latest-order">
+                <p>Consultando seus pedidos...</p>
+              </div>
+
+            </div>
+
+            <div class="account-promo">
+
+              <span>MAIS SABOR. MAIS VOCÊ.</span>
+
+              <h3>
+                Seu próximo favorito está esperando.
+              </h3>
+
+              <p>
+                Escolha seus sabores e monte seu próximo pack.
+              </p>
+
+              <a href="/#produtos">
+                Conhecer os sabores →
+              </a>
+
+            </div>
+
+          </section>
+
+          <!-- PEDIDOS -->
+
+          <section data-panel="orders" hidden>
+
+            <div class="account-section-heading">
+
+              <h2>Meus pedidos</h2>
+
+              <p>
+                Consulte seu histórico de compras na BE.UP.
+              </p>
+
+            </div>
+
+            <div id="orders-list" class="account-list"></div>
+
+            <p id="orders-status" role="status"></p>
+
+            <button type="button"
+                    class="account-button outline"
+                    id="orders-more"
+                    hidden>
+              Carregar mais pedidos
+            </button>
+
+          </section>
+
+          <!-- ENTREGAS -->
+
+          <section data-panel="deliveries" hidden>
+
+            <div class="account-section-heading">
+
+              <h2>Minhas entregas</h2>
+
+              <p>
+                Confira o status e acompanhe seus pedidos.
+              </p>
+
+            </div>
+
+            <div id="deliveries-list"
+                 class="account-list"></div>
+
+            <p id="deliveries-status" role="status"></p>
+
+            <button type="button"
+                    class="account-button outline"
+                    id="deliveries-more"
+                    hidden>
+              Carregar mais pedidos
+            </button>
+
+          </section>
+
+          <!-- ENDEREÇOS -->
+
+          <section data-panel="addresses" hidden>
+
+            <div class="account-section-heading">
+
+              <h2>Meus endereços</h2>
+
+              <p>Seus endereços cadastrados na Shopify.</p>
+
+            </div>
+
+            <div id="addresses-list"
+                 class="account-list"></div>
+
+            <p id="addresses-status" role="status"></p>
+
+            <button type="button"
+                    class="account-button outline"
+                    id="addresses-more"
+                    hidden>
+              Carregar mais endereços
+            </button>
+
+          </section>
+
+          <!-- PERFIL -->
+
+          <section data-panel="profile" hidden>
+
+            <div class="account-section-heading">
+
+              <h2>Meus dados</h2>
+
+              <p>Mantenha seu perfil atualizado.</p>
+
+            </div>
+
+            <form class="account-card"
+                  id="profile-form">
+
+              <div class="profile-grid">
+
+                <label>
+                  Nome
+
+                  <input type="text"
+                         id="profile-first-name"
+                         autocomplete="given-name"
+                         maxlength="80"
+                         required>
+                </label>
+
+                <label>
+                  Sobrenome
+
+                  <input type="text"
+                         id="profile-last-name"
+                         autocomplete="family-name"
+                         maxlength="80">
+                </label>
+
+                <label class="full-width">
+                  E-mail
+
+                  <input type="email"
+                         id="profile-email"
+                         readonly>
+
+                  <small>
+                    E-mail vinculado à sua autenticação.
+                  </small>
+
+                </label>
+
+              </div>
+
+              <div class="profile-actions">
+
+                <button type="submit"
+                        class="account-button"
+                        id="profile-save">
+                  Salvar alterações →
+                </button>
+
+                <p id="profile-message"
+                   role="status"></p>
+
+              </div>
+
+            </form>
+
+          </section>
 
         </div>
 
       </div>
 
-      <div class="account-actions">
-
-        <a class="account-button"
-           href="/">
-          Voltar para loja →
-        </a>
-
-        <a class="account-button"
-           id="account-login"
-           href="/api/auth/login"
-           hidden>
-          Entrar na minha conta
-        </a>
-
-        <form id="account-logout"
-              method="post"
-              action="/api/auth/logout"
-              hidden>
-
-          <button class="account-logout"
-                  type="submit">
-            Sair da conta
-          </button>
-
-        </form>
-
-      </div>
-
-    </section>
+    </div>
 
   </main>
+
+  <footer class="account-footer">
+
+    <img src="assets/logo beup branca.png"
+         alt="BE.UP">
+
+    <p>Seu ritmo. Seus sabores. Sua escolha.</p>
+
+    <a href="/#faq">
+      Precisa de ajuda?
+    </a>
+
+  </footer>
 
   <script src="account.js" defer></script>
 

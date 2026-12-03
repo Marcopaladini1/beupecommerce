@@ -585,3 +585,299 @@ export async function logout(req, res) {
     });
   }
 }
+
+
+// ==========================================
+// ÁREA DO CLIENTE — BE.UP
+// ==========================================
+
+export async function accountDetails(req, res) {
+
+  headers(res);
+
+  if (!['GET', 'POST'].includes(req.method)) {
+    return json(res, 405, {
+      error: 'Método não permitido.'
+    });
+  }
+
+  try {
+
+    const c = config();
+
+    if (
+      req.method === 'POST' &&
+      req.headers.origin !== c.origin
+    ) {
+      return json(res, 403, {
+        error: 'Origem não autorizada.'
+      });
+    }
+
+    const authenticated = await readSession(
+      req,
+      SESSION
+    );
+
+    if (!authenticated?.token) {
+      return json(res, 401, {
+        authenticated: false
+      });
+    }
+
+    const discoveryResponse = await fetch(
+      `https://${c.domain}/.well-known/customer-account-api`,
+      { cache: 'no-store' }
+    );
+
+    if (!discoveryResponse.ok) {
+      throw new Error('API indisponível.');
+    }
+
+    const discovery = await discoveryResponse.json();
+
+    let query;
+    let variables = {};
+    let mutation = null;
+
+    if (req.method === 'GET') {
+
+      const url = new URL(req.url, c.origin);
+      const section = url.searchParams.get('section');
+      const after = url.searchParams.get('after');
+
+      variables = { after };
+
+      if (section === 'orders') {
+
+        query = `
+          query AccountOrders($after: String) {
+            customer {
+              orders(
+                first: 10
+                after: $after
+                reverse: true
+                sortKey: PROCESSED_AT
+              ) {
+                nodes {
+                  id
+                  name
+                  processedAt
+                  cancelledAt
+                  financialStatus
+                  fulfillmentStatus
+                  statusPageUrl
+
+                  totalPrice {
+                    amount
+                    currencyCode
+                  }
+
+                  lineItems(first: 10) {
+                    nodes {
+                      name
+                      quantity
+                    }
+                    pageInfo {
+                      hasNextPage
+                    }
+                  }
+                }
+
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+              }
+            }
+          }
+        `;
+
+      } else if (section === 'addresses') {
+
+        query = `
+          query AccountAddresses($after: String) {
+            customer {
+              defaultAddress {
+                id
+              }
+
+              addresses(first: 10, after: $after) {
+                nodes {
+                  id
+                  formatted
+                }
+
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+              }
+            }
+          }
+        `;
+
+      } else {
+
+        return json(res, 400, {
+          error: 'Consulta inválida.'
+        });
+
+      }
+
+    } else {
+
+      if (
+        !req.headers['content-type']
+          ?.startsWith('application/json')
+      ) {
+        return json(res, 415, {
+          error: 'Formato inválido.'
+        });
+      }
+
+      const body = typeof req.body === 'string'
+        ? JSON.parse(req.body)
+        : req.body;
+
+      if (body?.action !== 'updateProfile') {
+        return json(res, 400, {
+          error: 'Operação inválida.'
+        });
+      }
+
+      if (
+        typeof body.firstName !== 'string' ||
+        typeof body.lastName !== 'string'
+      ) {
+        return json(res, 400, {
+          error: 'Dados inválidos.'
+        });
+      }
+
+      const firstName = body.firstName.trim();
+      const lastName = body.lastName.trim();
+
+      if (
+        !firstName ||
+        firstName.length > 80 ||
+        lastName.length > 80
+      ) {
+        return json(res, 400, {
+          error: 'Confira o nome informado.'
+        });
+      }
+
+      mutation = 'customerUpdate';
+
+      query = `
+        mutation UpdateProfile(
+          $input: CustomerUpdateInput!
+        ) {
+          customerUpdate(input: $input) {
+
+            customer {
+              firstName
+              lastName
+            }
+
+            userErrors {
+              field
+              message
+            }
+
+          }
+        }
+      `;
+
+      variables = {
+        input: {
+          firstName,
+          lastName
+        }
+      };
+
+    }
+
+    const response = await fetch(
+      discovery.graphql_api,
+      {
+        method: 'POST',
+        redirect: 'error',
+
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authenticated.token
+        },
+
+        body: JSON.stringify({
+          query,
+          variables
+        })
+      }
+    );
+
+    if (response.status === 401) {
+
+      res.setHeader(
+        'Set-Cookie',
+        clearCookie(SESSION)
+      );
+
+      return json(res, 401, {
+        authenticated: false
+      });
+    }
+
+    if (!response.ok) {
+      throw new Error('Consulta indisponível.');
+    }
+
+    const result = await response.json();
+
+    if (result.errors?.length || !result.data) {
+      throw new Error('Falha na Customer Account API.');
+    }
+
+    if (mutation) {
+
+      const update = result.data[mutation];
+
+      if (
+        update?.userErrors?.length ||
+        !update?.customer
+      ) {
+        return json(res, 400, {
+          error: 'Não foi possível salvar. Confira os dados.'
+        });
+      }
+
+      return json(res, 200, {
+        customer: update.customer
+      });
+
+    }
+
+    if (!result.data.customer) {
+      throw new Error('Cliente indisponível.');
+    }
+
+    return json(res, 200, {
+      customer: result.data.customer
+    });
+
+  } catch (error) {
+
+    console.error(
+      'BEUP: falha na área do cliente.',
+      error.name
+    );
+
+    return json(res, 502, {
+      error: 'Não foi possível consultar ou atualizar os dados.'
+    });
+
+  }
+
+}
+

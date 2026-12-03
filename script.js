@@ -1800,13 +1800,91 @@ function closeOverlays() {
   // Carrinho no desktop
 $('#open-cart').addEventListener('click', () => openOverlay(drawer));
 
-// Login integrado à Shopify
 
-$('#open-login').addEventListener('click', () => {
+// ==========================================
+// LOGIN E IDENTIFICAÇÃO DO CLIENTE
+// ==========================================
 
-  window.location.assign('/api/auth/login');
+const loginButton = $('#open-login');
+
+let customerAuthenticated = false;
+
+async function syncCustomerHeader() {
+
+  customerAuthenticated = false;
+
+  loginButton.querySelector('span').textContent =
+    'Login';
+
+  loginButton.setAttribute(
+    'aria-label',
+    'Entrar na minha conta'
+  );
+
+  try {
+
+    const response = await fetch(
+      '/api/auth/session',
+      {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      }
+    );
+
+    if (!response.ok) return;
+
+    const result = await response.json();
+
+    if (!result.authenticated) return;
+
+    customerAuthenticated = true;
+
+    const firstName =
+      result.customer?.firstName?.trim();
+
+    // Limita o tamanho para preservar
+    // o cabeçalho também no mobile.
+
+    const shortName = firstName
+      ? Array.from(firstName.split(/\s+/)[0])
+          .slice(0, 12)
+          .join('')
+      : '';
+
+    loginButton.querySelector('span').textContent =
+      shortName
+        ? shortName
+        : 'Minha conta';
+
+    loginButton.setAttribute(
+      'aria-label',
+      'Acessar minha conta'
+    );
+
+  } catch {
+
+    // Uma falha no login não deve
+    // interferir no carrinho ou na vitrine.
+
+  }
+
+}
+
+loginButton.addEventListener('click', () => {
+
+  window.location.assign(
+    customerAuthenticated
+      ? '/minha-conta.html'
+      : '/api/auth/login'
+  );
 
 });
+
+window.addEventListener(
+  'pageshow',
+  syncCustomerHeader
+);
+
 
 // Carrinho no menu flutuante mobile
 $('#open-cart-mobile').addEventListener('click', () => openOverlay(drawer));

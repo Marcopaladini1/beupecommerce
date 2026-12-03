@@ -1,0 +1,1 @@
+export { accountDetails as default } from './_shared.mjs';
