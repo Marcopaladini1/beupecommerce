@@ -319,6 +319,16 @@ export async function callback(req, res) {
 
     const tokens = await response.json();
 
+console.log(
+  'BEUP AUTH: Refresh token disponivel:',
+  Boolean(tokens.refresh_token)
+);
+
+console.log(
+  'BEUP AUTH: Validade do access token:',
+  Number(tokens.expires_in)
+);
+
     if (!tokens.access_token || !tokens.id_token) {
       throw new Error('Resposta OAuth incompleta.');
     }
