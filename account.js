@@ -139,14 +139,7 @@ if (addressDialog.open) {
 
     });
 
-    $$('[data-view]').forEach(button => {
-
-      button.setAttribute(
-        'aria-pressed',
-        String(button.dataset.view === view)
-      );
-
-    });
+    $('#account-back').hidden = view === 'overview';
 
     if (
       ['orders', 'deliveries', 'overview'].includes(view) &&
@@ -161,35 +154,56 @@ if (addressDialog.open) {
 
   }
 
-  $$('[data-view], [data-go]').forEach(button => {
+  $$('[data-go]').forEach(button => {
 
-    button.addEventListener('click', () => {
+  button.addEventListener('click', () => {
 
-      showView(
-        button.dataset.view ||
-        button.dataset.go
-      );
+    if (sessionEnded || !customer) return;
 
-      if (button.dataset.go) {
-        panelScroll();
-      }
+    showView(button.dataset.go);
 
-    });
+    const panel = $$('[data-panel]').find(
+      item => item.dataset.panel === button.dataset.go
+    );
+
+    if (!panel || panel.hidden) return;
+
+    const heading = panel.querySelector('h2');
+
+    if (heading) {
+      heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    }
+
+    panelScroll();
 
   });
 
-  function panelScroll() {
+});
 
-    if (window.matchMedia('(max-width: 768px)').matches) {
+function panelScroll() {
 
-      $('.account-content').scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-      });
+  const content = $('.account-content');
+  const bounds = content.getBoundingClientRect();
 
-    }
+  if (
+    window.matchMedia('(max-width: 768px)').matches ||
+    bounds.top < 0 ||
+    bounds.top >= window.innerHeight
+  ) {
+
+    content.scrollIntoView({
+      behavior: window.matchMedia(
+        '(prefers-reduced-motion: reduce)'
+      ).matches
+        ? 'auto'
+        : 'smooth',
+      block: 'start'
+    });
 
   }
+
+}
 
 
 // ==========================================

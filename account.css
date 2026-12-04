@@ -171,9 +171,11 @@ svg {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 20px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.account-user-info {
+  flex: 1;
 }
 
 .account-avatar {
@@ -209,47 +211,38 @@ svg {
   color: var(--muted);
 }
 
-.account-nav {
-  display: grid;
-  gap: 5px;
-}
-
-.account-nav button,
-.account-logout {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 46px;
-  padding: 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  font-size: 13px;
-  font-weight: 650;
-  transition: background .2s, color .2s;
-}
-
-.account-nav button:hover,
-.account-nav button[aria-pressed="true"] {
-  background: var(--purple-light);
-  color: var(--purple);
-}
-
 #account-logout {
+  display: flex;
+  justify-content: flex-end;
   margin-top: 16px;
-  padding-top: 14px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
 .account-logout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
   color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  transition: background .2s, color .2s;
+}
+
+.account-logout svg {
+  width: 18px;
+  height: 18px;
 }
 
 .account-logout:hover {
-  background: #F5F5F7;
+  background: var(--purple-light);
   color: var(--purple);
 }
 
@@ -908,26 +901,6 @@ svg {
     border-radius: 18px;
   }
 
-  .account-nav {
-    display: flex;
-    overflow-x: auto;
-    gap: 6px;
-    scrollbar-width: thin;
-  }
-
-  .account-nav button {
-    flex-shrink: 0;
-    width: auto;
-    min-height: 42px;
-    white-space: nowrap;
-    font-size: 12px;
-  }
-
-  .account-nav svg {
-    width: 17px;
-    height: 17px;
-  }
-
   #account-logout {
     margin-top: 10px;
     padding-top: 8px;
@@ -987,6 +960,127 @@ svg {
   *::before,
   *::after {
     transition: none !important;
+  }
+
+}
+
+/* =========================================
+   NAVEGAÇÃO SIMPLIFICADA DA CONTA
+   ========================================= */
+
+.account-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--purple-light);
+  color: var(--purple);
+  font-size: 13px;
+  font-weight: 700;
+  transition: background .2s, color .2s;
+}
+
+.account-back svg {
+  width: 18px;
+  height: 18px;
+}
+
+.account-back:hover {
+  background: var(--purple);
+  color: #FFFFFF;
+}
+
+
+/* CARD DE ATENDIMENTO */
+
+.account-help {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  margin-bottom: 22px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: var(--purple-light);
+  color: var(--purple);
+  transition: border-color .2s, background .2s;
+}
+
+.account-help:hover {
+  border-color: var(--purple);
+}
+
+.account-help-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #FFFFFF;
+}
+
+.account-help-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.account-help-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+
+.account-help-info strong {
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.account-help-info small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.account-help-arrow {
+  width: 18px;
+  height: 18px;
+}
+
+
+/* AJUSTES MOBILE */
+
+@media (max-width: 768px) {
+
+  .account-back {
+    margin-bottom: 12px;
+    font-size: 12px;
+  }
+
+  .account-help {
+    gap: 12px;
+    padding: 15px;
+    margin-bottom: 18px;
+    border-radius: 16px;
+  }
+
+  .account-help-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .account-help-info strong {
+    font-size: 14px;
+  }
+
+  .account-help-info small {
+    font-size: 11px;
   }
 
 }
