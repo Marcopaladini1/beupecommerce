@@ -1317,3 +1317,23 @@ svg {
   }
 
 }
+
+/* =========================================
+   BE.UP — ÍCONES DOS LINKS
+   ========================================= */
+
+.text-button,
+.order-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.text-button svg,
+.order-link svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--purple);
+  stroke-width: 1.8;
+}

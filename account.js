@@ -372,28 +372,28 @@ $('#onboarding-form').addEventListener(
 
   function renderProfile() {
 
-    title.textContent = customer.firstName
-      ? 'Olá, ' + customer.firstName + '!'
-      : 'Bem-vindo à BE.UP!';
+  title.textContent = customer.firstName
+    ? 'Olá, ' + customer.firstName + '!'
+    : 'Bem-vindo à BE.UP!';
 
-    status.textContent =
-      'Seu ritmo. Seus sabores. Sua conta.';
+  status.textContent =
+    'Seu ritmo. Seus sabores. Sua conta.';
 
-    $('#account-avatar').textContent =
-      Array.from(
-        customer.firstName || 'B'
-      )[0].toUpperCase();
+  $('#account-avatar').textContent =
+    Array.from(
+      customer.firstName || 'B'
+    )[0].toUpperCase();
 
-    $('#profile-first-name').value =
-      customer.firstName || '';
+  $('#profile-first-name').value =
+    customer.firstName || '';
 
-    $('#profile-last-name').value =
-      customer.lastName || '';
+  $('#profile-last-name').value =
+    customer.lastName || '';
 
-    $('#profile-email').value =
-      customer.email || '';
+  $('#profile-email').value =
+    customer.email || '';
 
-  }
+}
 
   $('#profile-form').addEventListener(
     'submit',
@@ -667,13 +667,35 @@ $('#onboarding-form').addEventListener(
         if (url.protocol === 'https:') {
 
           const link = element(
-            'a',
-            'order-link',
+  'a',
+  'order-link',
 
-            mode === 'deliveries'
-              ? 'Acompanhar pedido ↗'
-              : 'Ver detalhes do pedido ↗'
-          );
+  mode === 'deliveries'
+    ? 'Acompanhar pedido'
+    : 'Ver detalhes do pedido'
+);
+
+const arrow = document.createElementNS(
+  'http://www.w3.org/2000/svg',
+  'svg'
+);
+
+arrow.setAttribute('viewBox', '0 0 24 24');
+arrow.setAttribute('aria-hidden', 'true');
+arrow.setAttribute('focusable', 'false');
+
+const arrowPath = document.createElementNS(
+  'http://www.w3.org/2000/svg',
+  'path'
+);
+
+arrowPath.setAttribute(
+  'd',
+  'M7 17L17 7M7 7h10v10'
+);
+
+arrow.append(arrowPath);
+link.append(arrow);
 
           link.href = url.toString();
           link.target = '_blank';
@@ -1499,17 +1521,22 @@ if (needsOnboarding()) {
 
     } catch (error) {
 
-      if (!sessionEnded) {
+  console.error(
+    '[BE.UP] Erro ao inicializar a conta:',
+    error
+  );
 
-        title.textContent =
-          'Conta temporariamente indisponível.';
+  if (!sessionEnded) {
 
-        status.textContent =
-          'Atualize a página para tentar novamente.';
+    title.textContent =
+      'Conta temporariamente indisponível.';
 
-      }
+    status.textContent =
+      'Atualize a página para tentar novamente.';
 
-    }
+  }
+
+}
 
   }
 
