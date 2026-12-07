@@ -1084,3 +1084,236 @@ svg {
   }
 
 }
+
+/* =========================================
+   BE.UP — NOVO CABEÇALHO DO CLIENTE
+   ========================================= */
+
+.account-header {
+  width: 100%;
+  background: var(--purple);
+  color: #FFFFFF;
+}
+
+.account-header-inner {
+  max-width: 1320px;
+  min-height: 88px;
+  padding: 24px 40px;
+  gap: 12px;
+}
+
+.account-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+
+/* AVATAR */
+
+.account-header .account-avatar {
+  width: 48px;
+  height: 48px;
+  background: #FFFFFF;
+  color: var(--purple);
+  font-size: 20px;
+  font-weight: 750;
+}
+
+
+/* BOTÃO VOLTAR À LOJA */
+
+.account-store-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #FFFFFF;
+  transition: background .2s;
+}
+
+.account-store-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.account-store-icon:hover {
+  background: rgba(255, 255, 255, .28);
+}
+
+
+/* BOTÃO SAIR DA CONTA */
+
+.account-header #account-logout {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.account-header .account-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #FFFFFF;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.account-header .account-logout svg {
+  width: 18px;
+  height: 18px;
+}
+
+.account-header .account-logout:hover {
+  background: rgba(255, 255, 255, .12);
+  color: #FFFFFF;
+}
+
+
+/* BOAS-VINDAS */
+
+.account-header .account-intro {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 8px 40px 32px;
+}
+
+.account-header .account-intro h1 {
+  margin: 0 0 6px;
+  color: #FFFFFF;
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.account-header .account-intro p {
+  margin: 0;
+  color: rgba(255, 255, 255, .88);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.account-header #account-login {
+  margin-top: 20px;
+  background: #FFFFFF;
+  color: var(--purple);
+  border-color: #FFFFFF;
+}
+
+.account-header #account-login:hover {
+  background: var(--purple-light);
+}
+
+
+/* CONTEÚDO DA CONTA */
+
+.account-main {
+  padding-top: 32px;
+}
+
+.account-layout {
+  display: block;
+}
+
+.account-content {
+  width: 100%;
+  min-width: 0;
+}
+
+
+/* SETAS DOS ATALHOS */
+
+.shortcut-arrow {
+  width: 20px;
+  height: 20px;
+  color: var(--purple);
+}
+
+
+/* TABLET */
+
+@media (max-width: 900px) {
+
+  .account-header-inner {
+    padding-inline: 24px;
+  }
+
+  .account-header .account-intro {
+    padding-inline: 24px;
+  }
+
+}
+
+
+/* MOBILE */
+
+@media (max-width: 768px) {
+
+  .account-header-inner {
+    min-height: 80px;
+    padding: 18px;
+  }
+
+  .account-header-actions {
+    gap: 10px;
+  }
+
+  .account-header .account-avatar {
+    width: 46px;
+    height: 46px;
+    font-size: 19px;
+  }
+
+  .account-store-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .account-header .account-logout {
+    gap: 7px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+
+  .account-header .account-logout svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .account-header .account-intro {
+    padding: 12px 18px 28px;
+  }
+
+  .account-header .account-intro h1 {
+    font-size: 24px;
+    font-weight: 600;
+  }
+
+  .account-header .account-intro p {
+    font-size: 14px;
+  }
+
+  .account-main {
+    padding-top: 26px;
+  }
+
+  .shortcut-arrow {
+    width: 18px;
+    height: 18px;
+  }
+
+}

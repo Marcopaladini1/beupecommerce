@@ -25,49 +25,88 @@
 
   <header class="account-header">
 
-    <div class="account-header-inner">
+  <div class="account-header-inner">
 
-      <a href="/" aria-label="Voltar à BE.UP">
+    <div class="account-header-actions">
+
+      <a id="account-brand"
+         href="/"
+         aria-label="Voltar à BE.UP">
 
         <img src="assets/logo beup branca.png"
              alt="BE.UP">
 
       </a>
 
-      <a class="back-store" href="/">
-        Voltar à loja <span aria-hidden="true">↗</span>
+      <div class="account-avatar"
+           id="account-avatar"
+           aria-hidden="true"
+           hidden>
+        B
+      </div>
+
+      <a class="account-store-icon"
+         href="/"
+         title="Voltar à loja"
+         aria-label="Voltar à loja">
+
+        <svg viewBox="0 0 24 24"
+             aria-hidden="true">
+          <path d="M3 9l2-5h14l2 5"/>
+          <path d="M3 9v2a3 3 0 0 0 6 0V9"/>
+          <path d="M9 9v2a3 3 0 0 0 6 0V9"/>
+          <path d="M15 9v2a3 3 0 0 0 6 0V9"/>
+          <path d="M5 14v7h14v-7"/>
+          <path d="M10 21v-6h4v6"/>
+        </svg>
+
       </a>
 
     </div>
 
-  </header>
+    <form id="account-logout"
+          method="post"
+          action="/api/auth/logout"
+          hidden>
 
-  <main class="account-main">
+      <button type="submit"
+              class="account-logout">
 
-    <!-- BOAS-VINDAS -->
+        <svg viewBox="0 0 24 24"
+             aria-hidden="true">
+          <path d="M10 17l5-5-5-5M15 12H3M14 3h7v18h-7"/>
+        </svg>
 
-    <section class="account-intro">
+        Sair da conta
 
-      <span class="account-kicker">
-        SEU ESPAÇO BE.UP
-      </span>
+      </button>
 
-      <h1 id="account-title">
-        Carregando sua conta...
-      </h1>
+    </form>
 
-      <p id="account-status" role="status">
-        Estamos consultando suas informações.
-      </p>
+  </div>
 
-      <a id="account-login"
-         class="account-button"
-         href="/api/auth/login"
-         hidden>
-        Entrar na minha conta →
-      </a>
+  <section class="account-intro">
 
-    </section>
+    <h1 id="account-title">
+      Carregando sua conta...
+    </h1>
+
+    <p id="account-status" role="status">
+      Estamos consultando suas informações.
+    </p>
+
+    <a id="account-login"
+       class="account-button"
+       href="/api/auth/login"
+       hidden>
+      Entrar na minha conta →
+    </a>
+
+  </section>
+
+</header>
+
+<main class="account-main">
 
 
 <!-- CONCLUSÃO DO PRIMEIRO CADASTRO -->
@@ -161,57 +200,6 @@
 </section>
 
 
-    <!-- ÁREA AUTENTICADA -->
-
-    <div id="account-dashboard" hidden>
-
-      <div class="account-layout">
-
-        <!-- MENU -->
-
-        <aside class="account-sidebar">
-
-          <div class="account-user">
-
-            <div class="account-avatar"
-                 id="account-avatar"
-                 aria-hidden="true">
-              B
-            </div>
-
-            <div class="account-user-info">
-
-              <strong id="account-name">
-                Minha conta
-              </strong>
-
-              <small id="account-email"></small>
-
-            </div>
-
-          </div>
-
-
-          <form id="account-logout"
-                method="post"
-                action="/api/auth/logout">
-
-            <button type="submit"
-                    class="account-logout">
-
-              <svg viewBox="0 0 24 24"
-                   aria-hidden="true">
-                <path d="M10 17l5-5-5-5M15 12H3M14 3h7v18h-7"/>
-              </svg>
-
-              Sair da conta
-
-            </button>
-
-          </form>
-
-        </aside>
-
         <!-- CONTEÚDO -->
 
         <div class="account-content">
@@ -255,7 +243,11 @@
 
                 <strong>Meus pedidos</strong>
                 <small>Seu histórico de compras</small>
-                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+                <svg class="shortcut-arrow"
+     viewBox="0 0 24 24"
+     aria-hidden="true">
+  <path d="M7 17L17 7M7 7h10v10"/>
+</svg>
 
               </button>
 
@@ -273,7 +265,11 @@
 
                 <strong>Minhas entregas</strong>
                 <small>Acompanhe seus pedidos</small>
-                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+                <svg class="shortcut-arrow"
+     viewBox="0 0 24 24"
+     aria-hidden="true">
+  <path d="M7 17L17 7M7 7h10v10"/>
+</svg>
 
               </button>
 
@@ -290,7 +286,11 @@
 
                 <strong>Meus endereços</strong>
                 <small>Consulte seus endereços</small>
-                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+                <svg class="shortcut-arrow"
+     viewBox="0 0 24 24"
+     aria-hidden="true">
+  <path d="M7 17L17 7M7 7h10v10"/>
+</svg>
 
               </button>
 
@@ -307,7 +307,11 @@
 
                 <strong>Meus dados</strong>
                 <small>Edite seu perfil</small>
-                <span class="shortcut-arrow" aria-hidden="true">↗</span>
+                <svg class="shortcut-arrow"
+     viewBox="0 0 24 24"
+     aria-hidden="true">
+  <path d="M7 17L17 7M7 7h10v10"/>
+</svg>
 
               </button>
 

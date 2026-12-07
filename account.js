@@ -34,6 +34,16 @@
   let defaultAddressId = null;
   let sessionEnded = false;
 
+function setAccountHeader(authenticated) {
+
+  $('#account-avatar').hidden = !authenticated;
+
+  $('#account-brand').hidden = authenticated;
+
+  $('#account-logout').hidden = !authenticated;
+
+}
+
   // ==========================================
   // COMUNICAÇÃO COM O BACKEND
   // ==========================================
@@ -66,8 +76,9 @@ if (addressDialog.open) {
     $('#addresses-list').replaceChildren();
     $('#latest-order').replaceChildren();
 
-    $('#account-name').textContent = '';
-    $('#account-email').textContent = '';
+    $('#account-avatar').textContent = 'B';
+
+setAccountHeader(false);
 
     $('#profile-first-name').value = '';
     $('#profile-last-name').value = '';
@@ -221,6 +232,8 @@ function needsOnboarding() {
 
 function showOnboarding() {
 
+  setAccountHeader(false);
+
   dashboard.hidden = true;
   accountIntro.hidden = true;
   onboarding.hidden = false;
@@ -246,6 +259,8 @@ function showAccountDashboard() {
   accountIntro.hidden = false;
 
   renderProfile();
+
+  setAccountHeader(true);
 
   dashboard.hidden = false;
   login.hidden = true;
@@ -357,23 +372,12 @@ $('#onboarding-form').addEventListener(
 
   function renderProfile() {
 
-    const name = [
-      customer.firstName,
-      customer.lastName
-    ].filter(Boolean).join(' ');
-
     title.textContent = customer.firstName
       ? 'Olá, ' + customer.firstName + '!'
       : 'Bem-vindo à BE.UP!';
 
     status.textContent =
       'Seu ritmo. Seus sabores. Sua conta.';
-
-    $('#account-name').textContent =
-      name || 'Cliente BE.UP';
-
-    $('#account-email').textContent =
-      customer.email || 'E-mail não informado';
 
     $('#account-avatar').textContent =
       Array.from(
