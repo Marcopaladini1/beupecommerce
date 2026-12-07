@@ -571,14 +571,17 @@ svg {
 /* FOOTER */
 
 .account-footer {
-  padding: 32px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px;
   background: #000000;
-  color: #FFFFFF;
-  text-align: center;
 }
 
 .account-footer img {
+  display: block;
   width: 85px;
+  height: auto;
 }
 
 .account-footer p,

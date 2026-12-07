@@ -377,7 +377,7 @@ $('#onboarding-form').addEventListener(
     : 'Bem-vindo à BE.UP!';
 
   status.textContent =
-    'Seu ritmo. Seus sabores. Sua conta.';
+    'Bem-vindo(a) a área do cliente.';
 
   $('#account-avatar').textContent =
     Array.from(
